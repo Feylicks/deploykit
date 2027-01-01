@@ -1,0 +1,180 @@
+import hashlib
+import json
+import re
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from jinja2 import Environment, PackageLoader, StrictUndefined
+
+from .config import Config, environment, local
+
+templates = Environment(
+    loader=PackageLoader("deploykit"),
+    undefined=StrictUndefined,
+    keep_trailing_newline=True,
+)
+names = {
+    "ignore": ".dockerignore",
+    "passenger": "passenger_wsgi.py",
+    "env": ".env.example",
+    "gitignore": ".gitignore",
+    "htaccess": ".htaccess",
+    "healthcheck": "healthcheck.py",
+    "gunicorn": "gunicorn.conf.py",
+    "systemd": "deploykit.service",
+    "nginx": "deploykit.conf",
+    "nginx-bootstrap": "deploykit-bootstrap.conf",
+    "apache": "deploykit-apache.conf",
+    "compose": "compose.yaml",
+    "docker": "Dockerfile",
+    "github-actions": ".github/workflows/django.yml",
+}
+
+
+def render(c: Config, key: str) -> str:
+    if key == "apache" and (
+        c.deployment.provider != "cpanel"
+        or c.deployment.cpanel_user in (None, "root", "nobody", "daemon")
+    ):
+        raise PermissionError("confirm the hosting account first")
+    if (
+        key in ("nginx", "apache")
+        and c.deployment.environment == "production"
+        and not c.security.enforce_https
+    ):
+        raise PermissionError("HTTPS required")
+    if key == "systemd" and (
+        c.project.name == "root"
+        or not re.fullmatch("[a-z_][a-z0-9_-]{0,30}", c.project.name)
+    ):
+        raise ValueError("choose a non-root service account")
+    if key not in names:
+        raise ValueError("generator")
+    if key == "htaccess" and not (
+        c.deployment.provider == "cpanel" and c.deployment.apache_indexes
+    ):
+        raise PermissionError("Apache capability unconfirmed")
+    data = templates.get_template(key + ".j2").render(
+        c=c, p=c.project, d=c.deployment, keys=sorted(environment(c))
+    )
+    if names[key].endswith(".py"):
+        compile(data, names[key], "exec")
+    return data
+
+
+def generate(c, key, dry):
+    path = local(names[key])
+    data = render(c, key)
+    if path.exists():
+        if path.read_text("utf8") != data:
+            raise FileExistsError()
+        return {"unchanged": str(path)}
+    if not dry:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("x", encoding="utf8", newline="\n") as f:
+            f.write(data)
+    return {"file": str(path), "preview": data} if dry else {"created": str(path)}
+
+
+def digest(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+def safe_source(c, path):
+    parts = {s.lower() for s in path.parts}
+    return (
+        not (
+            parts
+            & {
+                c.static.root.lower(),
+                c.media.root.lower(),
+                "media",
+                "uploads",
+                "venv",
+                "env",
+                "node_modules",
+                "build",
+                "dist",
+                "tests",
+                "data",
+                "backups",
+                "secrets",
+                "private",
+                "__pycache__",
+                "migrations_backup",
+                "cache",
+                "fixtures",
+            }
+        )
+        and not any(
+            s.startswith(".") or "secret" in s or "credential" in s or "password" in s
+            for s in parts
+        )
+        and path.suffix.lower() in {".py", ".html", ".css", ".js", ".svg", ".po", ".mo"}
+        and not any((p / "pyvenv.cfg").exists() for p in path.parents)
+    )
+
+
+def screen(data: bytes):
+    if re.search(
+        rb"""(?ix)
+       PRIVATE[ ]KEY-----
+       |(?:secret[_-]?key|password|passwd|api[_-]?key|token|access_key_id)["']?\s*[:=]\s*["'][^"']+
+       |[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@
+       |(?:gh[pousr]_|github_pat_|sk-live-|AKIA)[a-zA-Z0-9_-]{12,}
+       |Authorization:\s*(?:Basic|Bearer)\s+[A-Za-z0-9._-]+
+       """,
+        data,
+    ):
+        raise ValueError("possible secret")
+
+
+def bundle(c, source, dry):
+    req = local("requirements.txt").read_bytes()
+    screen(req)
+    if re.search(rb"://|^\s*-|@", req, re.M):
+        raise ValueError("review requirements")
+    files = {
+        "requirements.txt": req,
+        "passenger_wsgi.py": render(c, "passenger").encode(),
+        ".env.example": render(c, "env").encode(),
+    }
+    for name in (
+        "deploy.py",
+        "restart.py",
+        "diagnostics.py",
+        "collect_static.py",
+        "README.md",
+        "CPANEL_SETUP.md",
+    ):
+        files[name] = (
+            templates.get_template(name + ".j2")
+            .render(c=c, p=c.project, d=c.deployment)
+            .encode()
+        )
+    if source:
+        for path in Path(".").rglob("*"):
+            if path.is_file() and safe_source(c, path):
+                key = path.as_posix()
+                if key in files:
+                    continue
+                if (
+                    any(k.casefold() == key.casefold() for k in files)
+                    or path.stat().st_nlink != 1
+                ):
+                    raise ValueError("ambiguous source path")
+                data = local(key).read_bytes()
+                screen(data)
+                files[key] = data
+    manifest = {k: digest(v) for k, v in files.items()}
+    files["deployment-manifest.json"] = json.dumps(manifest, indent=2).encode()
+    if not dry:
+        with ZipFile(local("deployment.zip"), "x", ZIP_DEFLATED) as z:
+            for k, v in files.items():
+                z.writestr("deployment/" + k, v)
+    return {
+        "archive": "deployment.zip",
+        "source": source,
+        "files": list(files),
+        "dry_run": dry,
+    }

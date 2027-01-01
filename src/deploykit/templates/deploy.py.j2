@@ -1,0 +1,5 @@
+import subprocess, sys
+from pathlib import Path
+root = Path(__file__).resolve().parent
+for args in [["check","--deploy"{% if d.environment == "production" %},"--fail-level","WARNING"{% endif %}], ["migrate","--plan"]]:
+    subprocess.run([sys.executable, "manage.py", *args, "--settings", "{{ p.settings_module }}"], cwd=root, check=True, timeout=120)

@@ -1,0 +1,90 @@
+x-db: &db
+  environment:
+    MYSQL_DATABASE: fixture
+    MYSQL_USER: fixture
+    MYSQL_PASSWORD: ${DK_PASS:?required}
+    MYSQL_ROOT_PASSWORD: ${DK_ROOT:?required}
+  tmpfs: [/var/lib/mysql]
+  healthcheck:
+    test: ["CMD","mysqladmin","ping","-h","127.0.0.1"]
+    interval: 3s
+    timeout: 4s
+    retries: 40
+services:
+  pg:
+    image: postgres:17
+    volumes: ["trust:/trust"]
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=pg -addext subjectAltName=DNS:pg -out /trust/pg.pem -keyout /tmp/pg.key 2>/dev/null
+        chown postgres:postgres /tmp/pg.key
+        chmod 600 /tmp/pg.key
+        chmod 644 /trust/pg.pem
+        exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/trust/pg.pem -c ssl_key_file=/tmp/pg.key
+    environment:
+      POSTGRES_PASSWORD: ${DK_PASS:?required}
+      POSTGRES_USER: fixture
+      POSTGRES_DB: fixture
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD","pg_isready","-h","127.0.0.1","-U","fixture"]
+      interval: 3s
+      timeout: 4s
+      retries: 40
+  mysql:
+    <<: *db
+    image: mysql:8.4
+    volumes: ["trust:/trust"]
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=mysql -addext subjectAltName=DNS:mysql -out /trust/mysql.pem -keyout /tmp/mysql.key 2>/dev/null
+        chown mysql:mysql /tmp/mysql.key
+        chmod 600 /tmp/mysql.key
+        chmod 644 /trust/mysql.pem
+        exec docker-entrypoint.sh mysqld --ssl-cert=/trust/mysql.pem --ssl-key=/tmp/mysql.key --ssl-ca=/trust/mysql.pem --require-secure-transport=ON
+  maria:
+    <<: *db
+    image: mariadb:10.11
+    volumes: ["trust:/trust"]
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=maria -addext subjectAltName=DNS:maria -out /trust/maria.pem -keyout /tmp/maria.key 2>/dev/null
+        chown mysql:mysql /tmp/maria.key
+        chmod 600 /tmp/maria.key
+        chmod 644 /trust/maria.pem
+        exec docker-entrypoint.sh mariadbd --ssl-cert=/trust/maria.pem --ssl-key=/tmp/maria.key
+    healthcheck:
+      test: ["CMD","healthcheck.sh","--connect","--innodb_initialized"]
+      interval: 3s
+      timeout: 4s
+      retries: 40
+  cache:
+    image: redis:7-alpine
+  runner:
+    image: deploykit-check-full:010
+    build: .
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    environment:
+      DK_PASS: ${DK_PASS:?required}
+      HOME: /tmp
+    volumes:
+      - trust:/trust:ro
+      - ../../src:/repo/src:ro
+      - ../../examples/demo:/repo/demo:ro
+      - .:/repo/services:ro
+    command: ["python","/repo/services/check.py"]
+volumes:
+  trust: {}
+networks:
+  default:
+    internal: true

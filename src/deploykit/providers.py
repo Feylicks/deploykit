@@ -1,0 +1,263 @@
+import os
+import shutil
+import sys
+import time
+from abc import ABC, abstractmethod
+from contextlib import contextmanager
+from pathlib import Path
+
+from .config import Config, environment, local, run
+from .doctor import http, runtime
+from .generators import bundle, generate, names, render
+from .recovery import record, snapshot, state
+
+
+class Host(ABC):
+    files: tuple[str, ...]
+
+    def __init__(self, c: Config, execute=run):
+        self.c = c
+        self.execute = execute
+
+    def manage(self, *args):
+        return self.execute(
+            sys.executable,
+            "manage.py",
+            *args,
+            "--settings",
+            self.c.project.settings_module,
+            timeout=300,
+        )
+
+    def security_check(self):
+        if self.c.deployment.environment == "production":
+            self.manage("check", "--deploy", "--fail-level", "WARNING")
+
+    def prepare(self):
+        self.execute(
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "-r",
+            "requirements.txt",
+            timeout=600,
+        )
+        local(self.c.media.root).mkdir(mode=0o750, exist_ok=True)
+        self.manage("check")
+        self.security_check()
+        runtime(self.c, "db")
+
+    def preflight(self):
+        if sys.prefix == sys.base_prefix or any(
+            not os.getenv(k) for k in self.c.required
+        ):
+            raise RuntimeError("activate environment")
+
+    @abstractmethod
+    def restart(self) -> None: ...
+    @abstractmethod
+    def logs(self, n: int) -> list[str]: ...
+
+
+class Passenger(Host):
+    files = ("passenger",)
+
+    def preflight(self):
+        super().preflight()
+        if not self.c.deployment.passenger_touch:
+            raise PermissionError("dashboard restart required")
+
+    def restart(self):
+        if not self.c.deployment.passenger_touch:
+            raise PermissionError()
+        local("tmp").mkdir(exist_ok=True)
+        local("tmp/restart.txt").touch()
+
+    def logs(self, n):
+        return ["tail", "-n", str(n), "stderr.log"]
+
+
+class VPS(Host):
+    files = ("gunicorn", "nginx", "systemd")
+
+    def preflight(self):
+        super().preflight()
+        if Path.cwd() != Path("/srv") / self.c.project.name or not shutil.which(
+            "gunicorn"
+        ):
+            raise RuntimeError()
+        self.execute("nginx", "-t")
+        self.execute("systemctl", "cat", self.c.project.name + ".service")
+
+    def restart(self):
+        self.execute("systemctl", "restart", self.c.project.name + ".service")
+
+    def logs(self, n):
+        return [
+            "journalctl",
+            "--no-pager",
+            "-u",
+            self.c.project.name + ".service",
+            "-n",
+            str(n),
+        ]
+
+
+class Docker(Host):
+    files = ("docker", "ignore", "compose")
+
+    def compose(self, *args):
+        return self.execute(
+            "docker", "compose", "-f", "compose.yaml", *args, timeout=600
+        )
+
+    def preflight(self):
+        if not local(".env").is_file() or "missing" in environment(self.c).values():
+            raise ValueError("environment")
+        self.execute("docker", "compose", "version")
+        self.execute("docker", "info")
+
+    def manage(self, *args):
+        return self.compose("run", "--rm", "web", "python", "manage.py", *args)
+
+    def prepare(self):
+        self.compose("config", "--quiet")
+        self.compose("build", "web")
+        self.manage("check", "--database", "default")
+        self.security_check()
+        self.manage(
+            "shell",
+            "-c",
+            "from django.db import connection; connection.ensure_connection()",
+        )
+
+    def restart(self):
+        self.compose("up", "-d", "--wait", "web")
+
+    def logs(self, n):
+        return [
+            "docker",
+            "compose",
+            "-f",
+            "compose.yaml",
+            "logs",
+            "--tail",
+            str(n),
+            "web",
+        ]
+
+
+providers: dict[str, type[Host]] = {"docker": Docker, "vps": VPS, "cpanel": Passenger}
+
+
+@contextmanager
+def lock():
+    path = state() / "deploy.lock"
+    with path.open("x") as f:
+        f.write(str(os.getpid()))
+    try:
+        yield
+    finally:
+        path.unlink()
+
+
+def deploy(
+    c, approve, dry, skip_migrations, skip_static, archive, authorize_migrations
+):
+    host = providers[c.deployment.provider](c)
+    if archive:
+        if not isinstance(host, Passenger):
+            raise ValueError()
+        return bundle(c, False, dry)
+    files = [names[k] for k in host.files]
+    migrate = not skip_migrations
+    collect = c.static.collect and not skip_static
+    plan = dict(
+        provider=c.deployment.provider,
+        files=files,
+        install="requirements.txt",
+        migrate=migrate,
+        collect=collect,
+        restart=True,
+        health=c.healthcheck.path,
+    )
+    if dry:
+        return {"status": "plan", **plan}
+    if c.deployment.environment == "production":
+        if c.security.debug or not c.security.enforce_https:
+            raise PermissionError()
+        envfile = local(".env")
+        if os.name == "posix" and envfile.exists() and envfile.stat().st_mode & 0o077:
+            raise PermissionError()
+    if migrate and not authorize_migrations:
+        raise PermissionError()
+    if not c.backup.enabled or not os.access(".", os.W_OK):
+        raise PermissionError()
+    if not all(
+        local(k).is_file()
+        for k in (
+            "manage.py",
+            "requirements.txt",
+            c.project.wsgi_module.replace(".", "/") + ".py",
+        )
+    ):
+        raise FileNotFoundError()
+    for key in host.files:
+        path = local(names[key])
+        data = render(c, key)
+        if path.exists() and path.read_text("utf8") != data:
+            raise FileExistsError()
+    host.preflight()
+    if not approve(plan, "DEPLOY"):
+        return plan
+    with lock():
+        uid = snapshot(c, files)
+        changed = []
+        step = "generate"
+        health = None
+        status = "failed"
+        try:
+            for k in host.files:
+                if "created" in generate(c, k, False):
+                    changed.append(names[k])
+            step = "install and check database"
+            host.prepare()
+            if migrate:
+                step = "migration approval"
+                host.manage("migrate", "--plan")
+                if not authorize_migrations:
+                    raise PermissionError()
+                step = "migrate"
+                host.manage("migrate", "--noinput")
+            if collect:
+                step = "collectstatic"
+                host.manage("collectstatic", "--noinput")
+            step = "restart"
+            host.restart()
+            step = "health"
+            for i in range(3):
+                try:
+                    health = http(c, c.healthcheck.path)
+                    if health["status"] == 200 and health.get(
+                        "revision_ok", c.healthcheck.expected_revision is None
+                    ):
+                        status = "success"
+                        break
+                except Exception:
+                    pass
+                time.sleep(1)
+            if status != "success":
+                status = "partial"
+        except Exception as e:
+            status = "partial" if changed or step != "generate" else "failed"
+            step += ": " + type(e).__name__
+        return record(
+            c,
+            "deploy",
+            backup=uid,
+            changed=changed,
+            health=health,
+            status=status,
+            step=step,
+        )

@@ -1,0 +1,19 @@
+[Unit]
+Description={{ p.name }} Django
+After=network.target
+[Service]
+User={{ p.name }}
+WorkingDirectory=/srv/{{ p.name }}
+EnvironmentFile=/etc/{{ p.name }}.env
+ExecStart=/srv/{{ p.name }}/.venv/bin/gunicorn -c gunicorn.conf.py {{ p.wsgi_module }}:application
+Restart=on-failure
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+PrivateDevices=true
+RestartSec=5
+Environment=PYTHONDONTWRITEBYTECODE=1
+NoNewPrivileges=true
+UMask=0027
+[Install]
+WantedBy=multi-user.target

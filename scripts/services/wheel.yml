@@ -1,0 +1,14 @@
+services:
+  runner:
+    volumes:
+      - "${DK_WHEEL_DIR:?required}:/wheels:ro"
+    environment:
+      PYTHONPATH: /tmp/installed
+      DK_WHEEL: ${DK_WHEEL:?required}
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        python -m pip install --disable-pip-version-check --no-cache-dir --no-index --no-deps --target /tmp/installed "/wheels/$$DK_WHEEL"
+        python -c 'import deploykit; assert deploykit.__file__.startswith("/tmp/installed/")'
+        exec python /repo/services/check.py

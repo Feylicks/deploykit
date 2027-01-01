@@ -1,0 +1,12 @@
+# Temporary HTTP listener for ACME issuance. Replace before enabling traffic.
+server {
+    listen 80;
+    server_name {{ d.domain }};
+    if ($host != "{{ d.domain }}") { return 400; }
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/letsencrypt;
+        disable_symlinks on;
+        try_files $uri =404;
+    }
+    location / { return 503; }
+}

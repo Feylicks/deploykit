@@ -1,0 +1,42 @@
+x-app: &app
+  build: .
+  env_file: [.env]
+  volumes:
+    - static:/app/{{ c.static.root }}
+    - media:/app/{{ c.media.root }}
+    - data:/app/data
+services:
+  web:
+    <<: *app
+    ports: ["127.0.0.1:8000:8000"]
+    restart: unless-stopped
+{% if c.database.engine == 'postgresql' %}    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: app
+    volumes: ["pg:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 10
+{% endif %}  redis:
+    image: redis:7-alpine
+    profiles: [tasks]
+    volumes: ["cache:/data"]
+{% for service in ['worker','beat'] %}  {{ service }}:
+    <<: *app
+    profiles: [tasks]
+    command: ["celery","-A","{{ p.wsgi_module.split('.')[0] }}","{{ service }}","-l","INFO"{% if service=='beat' %},"-s","/app/data/beat"{% endif %}]
+    healthcheck:
+      disable: true
+    depends_on: [redis]
+{% endfor %}volumes:
+  static: {}
+  media: {}
+  data: {}
+  cache: {}
+  pg: {}

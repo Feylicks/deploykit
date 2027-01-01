@@ -1,0 +1,46 @@
+{% set root = "/home/" + d.cpanel_user + "/app" %}# Administrator-managed Apache 2.4.49+ virtual host. Never paste into .htaccess.
+{% if c.security.enforce_https %}<VirtualHost *:80>
+    ServerName {{ d.domain }}
+    StrictHostCheck On
+    Redirect 308 / https://{{ d.domain }}/
+</VirtualHost>
+{% endif %}<VirtualHost *:{{ 443 if c.security.enforce_https else 80 }}>
+    ServerName {{ d.domain }}
+    StrictHostCheck On
+{% if c.security.enforce_https %}    SSLEngine on
+    SSLCertificateFile /etc/letsencrypt/live/{{ d.domain }}/fullchain.pem
+    SSLCertificateKeyFile /etc/letsencrypt/live/{{ d.domain }}/privkey.pem
+    SSLProtocol -all +TLSv1.2 +TLSv1.3
+{% endif %}    DocumentRoot "{{ root }}/public"
+    PassengerEnabled on
+    PassengerAppRoot "{{ root }}"
+    PassengerAppType wsgi
+    PassengerStartupFile passenger_wsgi.py
+    PassengerPython "{{ root }}/.venv/bin/python"
+    PassengerUser {{ d.cpanel_user }}
+    PassengerFriendlyErrorPages off
+    RequestHeader unset Forwarded
+    RequestHeader unset X-Forwarded-Host
+    RequestHeader unset X-Forwarded-For
+    RequestHeader unset X-Forwarded-Proto
+    RequestHeader unset Proxy
+    Header always set X-Content-Type-Options "nosniff"
+    <Directory "{{ root }}/public">
+        Options -Indexes -MultiViews -ExecCGI -FollowSymLinks
+        AllowOverride None
+        Require all granted
+    </Directory>
+    Alias "{{ c.static.url }}" "{{ root }}/{{ c.static.root }}/"
+    <Directory "{{ root }}/{{ c.static.root }}">
+        PassengerEnabled off
+        Options -Indexes -MultiViews -ExecCGI -FollowSymLinks
+        AllowOverride None
+        Require all granted
+    </Directory>
+    <Location "{{ c.media.url }}">
+        Require all denied
+    </Location>
+    <LocationMatch "(^|/)\.">
+        Require all denied
+    </LocationMatch>
+</VirtualHost>

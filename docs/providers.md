@@ -1,0 +1,15 @@
+# VPS and Docker
+Run from the target checkout. Generate gunicorn, nginx and systemd for a Debian or Ubuntu VPS. Provision a non-root service user named after the app with a private virtualenv in /srv/NAME/.venv. Install gunicorn there. Install the reviewed unit as NAME.service, set /etc/NAME.env to owner read only, and follow the TLS sequence below. Validate nginx -t before each reload. Enable trusted proxy handling only behind the local proxy. Configure PostgreSQL, MySQL and Redis separately. The CLI never escalates privileges.
+
+### VPS certificate sequence
+
+1. For a new hostname with DNS pointed at this server, run `deploykit generate nginx-bootstrap`. Install the temporary site, create /var/www/letsencrypt/.well-known/acme-challenge, and verify HTTP access to a harmless test file. The bootstrap server returns 503 outside the challenge path.
+2. Review `deploykit ssl provision --dry-run`. After authorization, the VPS command calls Certbot in webroot mode. Confirm account registration and DNS before issuance. No certificate is requested during generation.
+3. Use `deploykit generate nginx` for the HTTPS site. Verify the certificate paths under /etc/letsencrypt/live/DOMAIN. Replace the bootstrap site, test the config, then reload. Do not install both server blocks for the same domain at once. The HTTPS virtual host redirects port 80 traffic except ACME challenges. Set up a renewal deploy hook to validate and reload Nginx.
+4. Gunicorn listens on loopback. Nginx replaces client forwarding information. Trust X-Forwarded-Proto only when all ingress passes through the trusted proxy. Keep the service account unprivileged and ensure Nginx can traverse and read only the intended static tree. The template denies media by default.
+
+### Docker
+
+For Docker include gunicorn in requirements.txt and create a private .env. Generate docker, ignore and compose together before building. The generated .dockerignore selects Python source and app-local HTML, CSS and JS. List additional top-level package names under project.docker_packages, for example [accounts, orders]. Inspect the context for credentials. Arbitrary template execution and unreviewed overrides are unsupported. Review additional apps and templates before extending it. Use docker compose --profile tasks up for optional Celery with Redis, configuring the broker in Django. PostgreSQL uses db:5432 and database app, supply POSTGRES_PASSWORD. Use a separate least-privilege application role. Terminate HTTPS at an external reverse proxy. Mount the static volume read-only in the proxy. The web port binds to loopback. The sample is HTTP-only for local tests.
+
+Before deployment review manage.py migrate --plan, back up the database independently and check environment values. Run deploykit deploy --dry-run then deploykit deploy --confirm DEPLOY --approve-migrations or --skip-migrations. A deployment executes trusted project code and installs trusted requirements. Exact generated file matches are enforced. Custom configurations require manual orchestration. Check the public health endpoint and deployment history. A stale lock after interruption requires manual inspection.

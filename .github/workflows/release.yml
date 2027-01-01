@@ -1,0 +1,39 @@
+name: Authorized release
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]" twine pip-audit
+      - run: python -c "import os, deploykit; assert os.environ['GITHUB_REF_NAME']=='v'+deploykit.__version__"
+      - run: pytest --cov=deploykit --cov-fail-under=85 && ruff check src tests scripts && ruff format --check src tests scripts && mypy src
+      - run: pip-audit
+      - run: mkdocs build --strict
+      - run: python scripts/integration.py
+      - run: python scripts/hosting_tests.py
+      - run: python -m build && twine check dist/*
+      - run: python scripts/service_tests.py --wheel dist/*.whl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distributions
+          path: dist/
+  publish:
+    needs: build
+    environment: pypi
+    permissions:
+      id-token: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: distributions
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

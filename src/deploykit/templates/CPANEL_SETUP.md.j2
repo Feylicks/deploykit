@@ -1,0 +1,9 @@
+# Deploy {{ p.name }} on {{ d.domain }}
+
+1. Extract deployment/ outside public_html. Put your reviewed source alongside passenger_wsgi.py if omitted. Run diagnostics.py before editing files.
+2. In Setup Python App or Application Manager register {{ d.domain }}. Select Python {{ p.python_version }} and the directory containing manage.py as application root. Ask support if version selection is unavailable.
+3. Choose passenger_wsgi.py and entry point application. Activate the displayed virtualenv or use Run Pip Install with requirements.txt.
+4. Enter variables named in .env.example in the dashboard, including a fresh secret. Confirm database grants, allowed hosts and trusted origins.
+5. Run deploy.py with the application runner to check Django and preview migrations. Back up the database. Run manage.py migrate through a supported task runner or ask the host.
+6. Run collect_static.py. Request a server alias for {{ c.static.url }} to {{ c.static.root }}. Keep private uploads outside document roots. Only map {{ c.media.url }} to {{ c.media.root }} for public files with script execution disabled.
+7. Restart through the dashboard or restart.py if touch is supported. Visit {{ c.healthcheck.path }} and verify CSS. Read Passenger stderr on failure.

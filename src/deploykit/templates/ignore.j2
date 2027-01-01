@@ -1,0 +1,18 @@
+**
+!requirements.txt
+!manage.py
+{% for pkg in ([p.settings_module.split('.')[0]] + p.docker_packages)|unique %}!{{ pkg }}/**/*.py
+!{{ pkg }}/templates/**/*.html
+!{{ pkg }}/static/**/*.css
+!{{ pkg }}/static/**/*.js
+{% endfor %}
+**/.env*
+**/*.key
+**/*.pem
+**/secrets.py
+**/__pycache__
+**/*credentials*.py
+**/*secret*.py
+**/local_settings.py
+**/private/
+**/uploads/

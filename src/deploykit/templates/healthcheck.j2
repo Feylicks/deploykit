@@ -1,0 +1,11 @@
+import os
+import re
+from django.http import JsonResponse
+
+def health(request):
+    response = JsonResponse({"status": "ok"})
+    response["Cache-Control"] = "no-store"
+    revision = os.getenv("DEPLOYKIT_REVISION", "")
+    if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}", revision):
+        response["X-DeployKit-Revision"] = revision
+    return response

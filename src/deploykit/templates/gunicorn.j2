@@ -1,0 +1,8 @@
+bind = "127.0.0.1:8000"
+workers = 2
+timeout = 45
+forwarded_allow_ips = "127.0.0.1"
+secure_scheme_headers = {"X-FORWARDED-PROTO": "https"}
+accesslog = "-"
+access_log_format = '%(h)s %(m)s %(U)s %(s)s %(L)s'
+errorlog = "-"

@@ -1,0 +1,9 @@
+from pathlib import Path
+{% if d.passenger_touch %}root=Path(__file__).resolve().parent
+tmp=root/"tmp"
+if tmp.is_symlink() or (tmp/"restart.txt").is_symlink():
+    raise SystemExit("Unsafe restart path")
+tmp.mkdir(exist_ok=True)
+(tmp/"restart.txt").touch()
+{% else %}raise SystemExit("Restart in the hosting dashboard")
+{% endif %}

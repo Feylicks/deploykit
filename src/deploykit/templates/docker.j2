@@ -1,0 +1,11 @@
+FROM python:{{ p.python_version }}-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt && groupadd --gid 10001 web && useradd --uid 10001 --gid web web
+COPY . .
+RUN mkdir -p data {{ c.static.root }} {{ c.media.root }} && chown web:web data {{ c.static.root }} {{ c.media.root }}
+USER web
+EXPOSE 8000
+HEALTHCHECK --interval=10s --timeout=5s --retries=6 CMD ["python","-c","import urllib.request; urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8000{{ c.healthcheck.path }}',headers={'Host':'{{ d.domain }}','X-Forwarded-Proto':'https'}),timeout=4)"]
+CMD ["gunicorn","--bind","0.0.0.0:8000","{{ p.wsgi_module }}:application"]
