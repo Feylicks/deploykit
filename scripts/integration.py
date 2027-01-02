@@ -40,6 +40,25 @@ with tempfile.TemporaryDirectory() as tmp:
 
         project = "dk" + secrets.token_hex(6)
         try:
+            compose("up", "-d", "--wait", "--wait-timeout", "90", "redis")
+            compose(
+                "exec",
+                "-T",
+                "redis",
+                "sh",
+                "-ec",
+                'test "$(id -u)" != 0 && redis-cli set sample running && redis-cli save',
+            )
+            compose("restart", "redis")
+            compose("up", "-d", "--wait", "--wait-timeout", "90", "redis")
+            compose(
+                "exec",
+                "-T",
+                "redis",
+                "sh",
+                "-ec",
+                'test "$(redis-cli get sample)" = running',
+            )
             compose("up", "-d", "--wait", "--wait-timeout", "90", "web")
             compose(
                 "exec",
@@ -61,11 +80,11 @@ with tempfile.TemporaryDirectory() as tmp:
                 "web",
                 "python",
                 "-c",
-                "import os;from pathlib import Path;assert os.getuid()!=0 and not any(Path(p).exists() for p in ('/run/secrets/pg_admin','.deploykit/pg_admin','.env','demo/.env','demo/private/secret.py'))",
+                "import importlib.util,os;from pathlib import Path;assert all(importlib.util.find_spec(k) is None for k in ('pip','ensurepip','setuptools'));assert os.getuid()!=0 and not any(Path(p).exists() for p in ('/run/secrets/pg_admin','.deploykit/pg_admin','.env','demo/.env','demo/private/secret.py'))",
             )
             compose("restart", "web")
             compose("up", "-d", "--wait", "--wait-timeout", "90", "web")
         finally:
-            compose("down", "-v", "--rmi", "local")
+            compose("--profile", "tasks", "down", "-v", "--rmi", "local")
     finally:
         os.chdir(root)

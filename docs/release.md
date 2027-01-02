@@ -59,6 +59,21 @@ docker image save -o pg.tar deploykit-pg:review
 trivy image --input pg.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1
 ```
 
+## Python and Redis runtimes
+
+The generated Django Dockerfile resolves Python 3.11 through 3.15 to pinned Alpine image digests. It installs requirements in a separate build stage. The runtime excludes pip, ensurepip and build tools. Declare every runtime dependency explicitly. Check musl wheel support, native drivers, system libraries and locale behavior before migrating applications built on Debian. Projects requiring glibc or extra native libraries need a reviewed custom build. The image scan below covers Python 3.12 and the included demo only.
+
+The Redis tasks profile builds a patched Redis 7 image, drops capabilities, runs as redis with a read-only root filesystem and persists data in /data. Back up existing data and verify ownership for UID 999 before upgrading. Keep Redis on a trusted private network. Verify authentication and TLS policy separately for external clients. A new build is required to replace running images.
+
+Build the standalone scan targets from scripts/services/Python.Dockerfile and scripts/services/Redis.Dockerfile with scripts/services as the context. The generator tests compare these recipes with the generated templates. Also build and scan the final application with its own dependencies. For example, from a trusted project directory after generating Docker files, run the following with a current scanner database.
+
+```sh
+docker compose --profile tasks build web redis
+docker compose --profile tasks images
+```
+
+The images command lists containers already created by Compose. For a fresh build use the image IDs from the build output and scan each locally with trivy image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 IMAGE_ID. Verify the advisory database timestamp before approving a release. Never assume a later build matches a previous scan.
+
 ## Renewal and restart checks
 
 Run the lifecycle suite on Linux amd64 Docker after the hosting tests build the base image. Use --renewal or --restart to select one test. The suite uses no public ports, privileged containers, host cgroup mounts or KVM. Allow 2 GiB guest memory plus Docker overhead. The internal ACME test uses a private CA and an isolated network. It checks that a new certificate serial is served over a trusted connection after forced renewal.

@@ -69,7 +69,15 @@ services:
       timeout: 4s
       retries: 40
   cache:
-    image: redis:7-alpine
+    build: {context: ., dockerfile: Redis.Dockerfile}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
   runner:
     image: deploykit-check-full:010
     build: .

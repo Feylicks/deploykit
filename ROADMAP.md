@@ -2,6 +2,14 @@
 
 ## Verification update
 
+All 16 jobs passed for 0ce878c across [CI](https://github.com/Feylicks/deploykit/actions/runs/53306486304) and [Integration](https://github.com/Feylicks/deploykit/actions/runs/53306486350) after two queued macOS jobs were retried. Integration verified new process IDs and healthy responses for Gunicorn and Node.js, Certbot renewal and all four hosting simulations.
+
+### Python and Redis gates
+
+- [x] Replace the generated Python slim runtime with a digest-pinned Alpine build. Keep pip in the dependency build stage. Verify that the standalone Python 3.12 runtime and the generated Django demo each have zero high and critical findings in the comparison scan.
+- [x] Patch the Redis 7 runtime and check non-root operation, a read-only root filesystem, persistent data after restart and Celery worker and Beat operation. The Redis comparison scan returned zero high and critical findings.
+- [ ] Rebuild and rescan the exact customer application and task images with current vulnerability data and review native dependencies. See [release guidance](docs/release.md) and [scan scope](SECURITY_REVIEW.md).
+
 All 16 jobs passed for bcf8dd5 across [CI](https://github.com/Feylicks/deploykit/actions/runs/53265780721) and [Integration](https://github.com/Feylicks/deploykit/actions/runs/53265780709). This included all four direct hosting simulations.
 
 ### Database and lifecycle gates
@@ -54,7 +62,7 @@ Production deployment and publication require separate authorization.
 
 - [x] [CI run 1](https://github.com/Feylicks/deploykit/actions/runs/53200949752) passed all 12 combinations of Python 3.11–3.14 and Windows, Ubuntu and macOS on 0767b31. [Integration run 1](https://github.com/Feylicks/deploykit/actions/runs/53200949772) passed container, hosting, services and security. All 16 jobs were rechecked against the original commit.
 - [x] Audit the runtime and optional SSH, PostgreSQL and MySQL Python packages and inspect five local container images. See SECURITY_REVIEW.md for findings.
-- [ ] Review the outstanding Redis and Python container findings. Scan the actual application images by digest. Arrange an independent review.
+- [ ] Arrange an independent security review and review CI-only images separately.
 - [ ] Validate Apache and LiteSpeed cPanel accounts, Nginx, systemd and Certbot on a real VPS, production mail policy, Celery Beat and application-specific recovery on authorized staging systems.
 - [ ] Review application storage, credentials and Docker context. Dynamic settings, cloud stores and nested or URL dependency manifests require manual review. DNS can exceed HTTP timeouts.
 - [ ] Configure branch protection and protected release environments, confirm a confidential reporting channel and package ownership. Publication requires separate authorization.

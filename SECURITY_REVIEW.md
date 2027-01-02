@@ -43,7 +43,21 @@ All three recipes pin the upstream base by digest. PostgreSQL uses Alpine, upgra
 
 The final database suite verified TLS, wrong-CA refusal, backup corruption refusal and restoration with all three engines. The generated Compose stack also started PostgreSQL and executed a query with the administrator secret isolated from the web service. Existing PostgreSQL installations require a planned logical migration to the new volume. See [the release checklist](docs/release.md).
 
-Package repositories and vulnerability data change. Scan final deployment artifacts again with current data before use. Earlier Redis and Python findings remain outside this database update.
+Package repositories and vulnerability data change. Scan final deployment artifacts again with current data before use. The Python and Redis follow-up is recorded below.
+
+## Python and Redis runtime remediation
+
+Trivy 0.69.3 rescanned the original and replacement Linux amd64 images from Docker image archives. The mirror and upstream GHCR database downloads both supplied data updated 2026-12-31 07:08 UTC. The scanner used HIGH and CRITICAL severity filters without advisory exclusions. Results describe these local images with that data. They cannot establish that newer advisories, other severity levels or other builds are clean.
+
+| Image | High before | High after | Critical after | Replacement Docker image ID |
+|---|---:|---:|---:|---|
+| Redis 7 | 13 | 0 | 0 | sha256:4fed1b2802e4f31ea6b9ab56040e173af4577950e893db65709ca4211350c877 |
+| Python 3.12 runtime | 54 | 0 | 0 | sha256:8f926f6918456e40c11d6ffb6342ceaad03dd48f38f44e8655214b7897dd4db9 |
+| Generated Django demo with dependencies | n/a | 0 | 0 | sha256:1226db830f1780e2f077eef0291d05e764257aa9a04fd2f59477fad2c0158400 |
+
+Redis uses a pinned Alpine base, upgrades system packages, enforces minimum OpenSSL, BusyBox and zlib package revisions and runs without Linux capabilities. The generated tasks profile starts workers after Redis is healthy. Verify /data ownership and recovery before switching an existing cache or broker.
+
+The Python baseline included Debian findings with no listed fixed versions. The first Alpine rebuild still reported CVE-2025-47273 in pip's bundled setuptools metadata. The final runtime removes the installer, its bootstrap copy and bundled build tooling. Dependencies are copied from a separate stage. Alpine 3.25 support dates were absent from the scanner's EOL list. Check those separately. This comparison covers generated production runtimes. Debian-based disposable test runners, intermediate build stages, alternate Python versions and customer dependencies require separate review.
 
 ## Outstanding validation
 

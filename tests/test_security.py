@@ -277,3 +277,35 @@ def test_db_build_and_renewal(project):
     assert "RENEWED_LINEAGE" in hook and hook.index("nginx -t") < hook.index(
         "nginx -s reload"
     )
+
+
+def test_runtime_recipes(project):
+    import yaml
+
+    from deploykit.generators import PYTHON_DIGESTS, render
+
+    fixtures = Path(__file__).resolve().parents[1] / "scripts/services"
+    project.project.python_version = "3.12"
+    docker = render(project, "docker")
+    assert docker.startswith(
+        (fixtures / "Python.Dockerfile").read_text().strip() + "\n"
+    )
+    for version, digest in PYTHON_DIGESTS.items():
+        project.project.python_version = version
+        assert render(project, "docker").startswith(
+            f"FROM python:{version}-alpine@sha256:{digest} AS runtime\n"
+        )
+    project.project.python_version = "3.99"
+    with pytest.raises(ValueError):
+        render(project, "docker")
+    services = yaml.safe_load(render(project, "compose"))["services"]
+    redis = services["redis"]
+    assert (
+        redis["build"]["dockerfile_inline"].strip()
+        == (fixtures / "Redis.Dockerfile").read_text().strip()
+    )
+    assert redis["read_only"] and redis["cap_drop"] == ["ALL"] and "ports" not in redis
+    for service in ("worker", "beat"):
+        assert (
+            services[service]["depends_on"]["redis"]["condition"] == "service_healthy"
+        )

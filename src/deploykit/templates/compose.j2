@@ -36,7 +36,20 @@ services:
       interval: 5s
       retries: 10
 {% endif %}  redis:
-    image: redis:7-alpine
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        RUN apk upgrade --no-cache && apk add --no-cache "libcrypto3>=3.5.10-r0" "libssl3>=3.5.10-r0" "busybox>=1.37.0-r24" "zlib>=1.4-r0"
+        USER redis
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     profiles: [tasks]
     volumes: ["cache:/data"]
 {% for service in ['worker','beat'] %}  {{ service }}:
@@ -45,7 +58,9 @@ services:
     command: ["celery","-A","{{ p.wsgi_module.split('.')[0] }}","{{ service }}","-l","INFO"{% if service=='beat' %},"-s","/app/data/beat"{% endif %}]
     healthcheck:
       disable: true
-    depends_on: [redis]
+    depends_on:
+      redis:
+        condition: service_healthy
 {% endfor %}volumes:
   static: {}
   media: {}

@@ -13,6 +13,13 @@ templates = Environment(
     undefined=StrictUndefined,
     keep_trailing_newline=True,
 )
+PYTHON_DIGESTS = {
+    "3.11": "66efe2080936ef8bc36355278e0df15159d1287a020af34176d0079e9b8d4586",
+    "3.12": "3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc",
+    "3.13": "2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e",
+    "3.14": "9d944bbbe74e157fd2489f44c5217fdf29c5edde90a11f1a99626570ae0ce193",
+    "3.15": "13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b",
+}
 names = {
     "renewal": "deploykit-renewal.sh",
     "fpm": "deploykit-fpm.conf",
@@ -62,6 +69,12 @@ def render(c: Config, key: str) -> str:
         raise PermissionError("Apache capability unconfirmed")
     if key == "fpm" and c.project.framework != "laravel":
         raise ValueError()
+    if (
+        key == "docker"
+        and c.project.framework == "django"
+        and c.project.python_version not in PYTHON_DIGESTS
+    ):
+        raise ValueError("No reviewed Python image for this version")
     template = key
     if c.project.framework != "django":
         if key in ("ignore", "docker"):
@@ -86,7 +99,11 @@ def render(c: Config, key: str) -> str:
         elif key not in ("env", "gitignore", "nginx", "nginx-bootstrap", "renewal"):
             raise ValueError("unsupported generator")
     data = templates.get_template(template + ".j2").render(
-        c=c, p=c.project, d=c.deployment, keys=sorted(environment(c))
+        c=c,
+        p=c.project,
+        d=c.deployment,
+        keys=sorted(environment(c)),
+        python_digests=PYTHON_DIGESTS,
     )
     if names[key].endswith(".py"):
         compile(data, names[key], "exec")
