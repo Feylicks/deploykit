@@ -1,0 +1,14 @@
+FROM php:8.3-apache
+COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends unzip libpq-dev && docker-php-ext-install pdo_mysql pdo_pgsql && rm -rf /var/lib/apt/lists/*
+RUN a2enmod rewrite && sed -i 's/Listen 80$/Listen 8000/' /etc/apache2/ports.conf && \
+    printf '%s\n' '<VirtualHost *:8000>' 'DocumentRoot /app/public' '<Directory /app/public>' 'Require all granted' 'Options -Indexes -MultiViews -FollowSymLinks +SymLinksIfOwnerMatch' 'AllowOverride None' 'FallbackResource /index.php' '</Directory>' '<LocationMatch "(^|/)\.">' 'Require all denied' '</LocationMatch>' '</VirtualHost>' > /etc/apache2/sites-available/000-default.conf
+COPY . .
+RUN mkdir -p /var/run/apache2 /var/lock/apache2 storage/app/private storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache data && \
+    composer install --no-dev --prefer-dist --no-plugins --no-scripts --no-interaction --optimize-autoloader && \
+    touch data/database.sqlite && chown -R www-data:www-data storage bootstrap/cache data /var/run/apache2 /var/lock/apache2
+USER www-data
+EXPOSE 8000
+HEALTHCHECK --interval=10s --timeout=5s --retries=6 CMD ["php","-r","$r=file_get_contents('http://127.0.0.1:8000{{ c.healthcheck.path }}',false,stream_context_create(['http'=>['follow_location'=>0,'timeout'=>4]]));exit($r===false||!str_contains($http_response_header[0],' 200 ')?1:0);"]
+CMD ["apache2-foreground"]

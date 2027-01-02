@@ -2,6 +2,8 @@
 
 # DeployKit
 
+[Node.js and Laravel preview](docs/frameworks.md) includes local npm and Composer launchers and Docker Compose deployment.
+
 **Deploy smarter. Debug faster. Ship confidently.**
 
 [![CI](https://github.com/Feylicks/deploykit/actions/workflows/ci.yml/badge.svg)](https://github.com/Feylicks/deploykit/actions/workflows/ci.yml)

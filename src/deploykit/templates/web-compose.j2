@@ -1,0 +1,19 @@
+services:
+  web:
+    build: .
+    env_file: [.env]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    init: true
+    ports: ["127.0.0.1:8000:8000"]
+    restart: unless-stopped
+{% if p.framework=="laravel" %}    volumes:
+      - storage:/app/storage
+{% if c.database.engine in ("sqlite","sqlite3") %}      - sqlite:/app/data
+{% endif %}volumes:
+  storage: {}
+{% if c.database.engine in ("sqlite","sqlite3") %}  sqlite: {}
+{% endif %}{% else %}    environment:
+      NODE_ENV: production
+      PORT: "8000"
+{% endif %}

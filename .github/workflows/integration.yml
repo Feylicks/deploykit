@@ -14,6 +14,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install .
+      - run: python scripts/frameworks/smoke.py
       - run: python scripts/integration.py
   hosting:
     runs-on: ubuntu-latest

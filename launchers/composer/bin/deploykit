@@ -1,0 +1,21 @@
+#!/usr/bin/env php
+<?php
+declare(strict_types=1);
+
+$configured = getenv('DEPLOYKIT_PYTHON');
+if ($configured && !preg_match('~^(?:/|[A-Za-z]:[\\\\/])~', $configured)) {
+    fwrite(STDERR, "DEPLOYKIT_PYTHON must be an absolute interpreter path.\n");
+    exit(2);
+}
+$python = $configured ?: (PHP_OS_FAMILY === 'Windows' ? 'python.exe' : 'python3');
+$invoke = static function (array $args, bool $quiet = false) use ($python): int {
+    $null = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
+    $spec = $quiet ? [1 => ['file', $null, 'w'], 2 => ['file', $null, 'w']] : [STDIN, STDOUT, STDERR];
+    $proc = @proc_open([$python, '-I', ...$args], $spec, $pipes, null, null, ['bypass_shell' => true]);
+    return is_resource($proc) ? proc_close($proc) : 127;
+};
+if ($invoke(['-c', 'import deploykit.cli'], true) !== 0) {
+    fwrite(STDERR, "Install DeployKit from this checkout in Python 3.11+ and set DEPLOYKIT_PYTHON to that interpreter.\n");
+    exit(127);
+}
+exit($invoke(['-m', 'deploykit', ...array_slice($argv, 1)]));

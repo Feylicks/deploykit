@@ -18,13 +18,13 @@
 {% endif %}    server_name {{ d.domain }};
     if ($host != "{{ d.domain }}") { return 400; }
     add_header X-Content-Type-Options nosniff always;
-    location {{ c.static.url }} {
+{% if p.framework=="django" %}    location {{ c.static.url }} {
         alias /srv/{{ p.name }}/{{ c.static.root }}/;
         autoindex off;
         disable_symlinks on;
     }
     location {{ c.media.url }} { return 404; }
-    location ~ /\. { deny all; }
+{% endif %}    location ~ /\. { deny all; }
     location / {
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Proto $scheme;

@@ -151,7 +151,11 @@ def execute(
             "checks": sum(
                 [
                     diagnose(c, k, live, online)
-                    for k in ("network", "database", "hosting")
+                    for k in (
+                        ("network", "database", "hosting")
+                        if c.project.framework == "django"
+                        else ("network", "hosting", c.project.framework)
+                    )
                 ],
                 [],
             ),

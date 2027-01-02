@@ -12,7 +12,7 @@ from typing import Any
 
 import httpx
 
-from .config import Config, environment, local, run
+from .config import Config, Project, environment, local, run
 
 
 @dataclass
@@ -43,6 +43,8 @@ SMTP_ERRORS = {
 
 
 def runtime(c: Config, *args: str):
+    if not isinstance(c.project, Project):
+        raise ValueError()
     env = {
         **os.environ,
         "DJANGO_SETTINGS_MODULE": c.project.settings_module,
@@ -172,7 +174,12 @@ def requirements():
 
 
 def diagnose(c: Config, category="", live=False, online=False):
-    if category and category not in categories:
+    valid = (
+        categories
+        if isinstance(c.project, Project)
+        else ("environment", "network", "hosting", "security", c.project.framework)
+    )
+    if category and category not in valid:
         raise ValueError("category")
     rows = []
     p = c.project
@@ -217,218 +224,233 @@ def diagnose(c: Config, category="", live=False, online=False):
             )
         )
 
-    add(
-        "environment.python",
-        lambda: sys.version.split()[0],
-        "Interpreter mismatch. Activate configured Python",
-        ok=lambda v: v.startswith(p.python_version + "."),
-    )
-    add(
-        "environment.virtualenv",
-        lambda: sys.prefix != sys.base_prefix,
-        "Isolated interpreter not detected. Activate the app venv",
-        True,
-    )
-    add(
-        "environment.disk",
-        lambda: shutil.disk_usage(".").free,
-        "Less than 100 MiB free. Free disk space",
-        ok=lambda x: x > 104857600,
-    )
-    add(
-        "environment.access",
-        lambda: os.access(".", os.R_OK | os.W_OK),
-        "Project inaccessible. Check ownership",
-    )
-    add(
-        "environment.variables",
-        lambda: [k for k, v in environment(c).items() if v == "missing"],
-        "Variables missing. Supply required values",
-        ok=lambda x: not x,
-    )
-    add(
-        "environment.requirements",
-        requirements,
-        "Missing or incompatible packages. Review unparsed lines and install trusted requirements",
-        enabled=Path("requirements.txt").is_file(),
-        ok=lambda v: not v,
-    )
-    add(
-        "environment.dependencies",
-        lambda: run(sys.executable, "-m", "pip", "check") is not None,
-        "Dependency conflicts. Review pip check",
-    )
-    from importlib.util import find_spec
+    if not isinstance(p, Project):
+        from .web import check_web
 
-    add(
-        "django.installed",
-        lambda: find_spec("django") is not None,
-        "Django missing. Install project dependencies",
-    )
-    drivers = {
-        "mysql": ["MySQLdb"],
-        "mariadb": ["MySQLdb"],
-        "postgresql": ["psycopg", "psycopg2"],
-    }.get(c.database.engine, ["sqlite3"])
-    add(
-        "database.driver",
-        lambda: any(find_spec(driver) for driver in drivers),
-        "Driver unavailable. Install " + " or ".join(drivers),
-    )
-    for key, name in [
-        ("manage", "manage.py"),
-        ("settings", p.settings_module.replace(".", "/") + ".py"),
-        ("wsgi", p.wsgi_module.replace(".", "/") + ".py"),
-        ("asgi", (p.asgi_module or "").replace(".", "/") + ".py"),
-    ]:
+        check_web(c, add, live)
+    else:
         add(
-            "django." + key,
-            lambda: local(name).is_file() or local(name[:-3] + "/__init__.py").exists(),
-            "Module missing. Check project layout",
-            enabled=key != "asgi" or bool(p.asgi_module),
+            "environment.python",
+            lambda: sys.version.split()[0],
+            "Interpreter mismatch. Activate configured Python",
+            ok=lambda v: v.startswith(p.python_version + "."),
         )
-    add(
-        "django.startup",
-        lambda: runtime(
-            c, "startup", p.wsgi_module, *([p.asgi_module] if p.asgi_module else [])
-        ),
-        "Startup failed. Check Django imports and dependencies",
-        enabled=live,
-    )
-    for key, args in [
-        ("django.system", ["check"]),
-        ("security.deploy", ["check", "--deploy", "--fail-level", "WARNING"]),
-    ]:
         add(
-            key,
-            lambda: (
-                run(sys.executable, "manage.py", *args, "--settings", p.settings_module)
-                is not None
+            "environment.virtualenv",
+            lambda: sys.prefix != sys.base_prefix,
+            "Isolated interpreter not detected. Activate the app venv",
+            True,
+        )
+        add(
+            "environment.disk",
+            lambda: shutil.disk_usage(".").free,
+            "Less than 100 MiB free. Free disk space",
+            ok=lambda x: x > 104857600,
+        )
+        add(
+            "environment.access",
+            lambda: os.access(".", os.R_OK | os.W_OK),
+            "Project inaccessible. Check ownership",
+        )
+        add(
+            "environment.variables",
+            lambda: [k for k, v in environment(c).items() if v == "missing"],
+            "Variables missing. Supply required values",
+            ok=lambda x: not x,
+        )
+        add(
+            "environment.requirements",
+            requirements,
+            "Missing or incompatible packages. Review unparsed lines and install trusted requirements",
+            enabled=Path("requirements.txt").is_file(),
+            ok=lambda v: not v,
+        )
+        add(
+            "environment.dependencies",
+            lambda: run(sys.executable, "-m", "pip", "check") is not None,
+            "Dependency conflicts. Review pip check",
+        )
+        from importlib.util import find_spec
+
+        add(
+            "django.installed",
+            lambda: find_spec("django") is not None,
+            "Django missing. Install project dependencies",
+        )
+        drivers = {
+            "mysql": ["MySQLdb"],
+            "mariadb": ["MySQLdb"],
+            "postgresql": ["psycopg", "psycopg2"],
+        }.get(c.database.engine, ["sqlite3"])
+        add(
+            "database.driver",
+            lambda: any(find_spec(driver) for driver in drivers),
+            "Driver unavailable. Install " + " or ".join(drivers),
+        )
+        for key, name in [
+            ("manage", "manage.py"),
+            ("settings", p.settings_module.replace(".", "/") + ".py"),
+            ("wsgi", p.wsgi_module.replace(".", "/") + ".py"),
+            ("asgi", (p.asgi_module or "").replace(".", "/") + ".py"),
+        ]:
+            add(
+                "django." + key,
+                lambda: (
+                    local(name).is_file() or local(name[:-3] + "/__init__.py").exists()
+                ),
+                "Module missing. Check project layout",
+                enabled=key != "asgi" or bool(p.asgi_module),
+            )
+        add(
+            "django.startup",
+            lambda: runtime(
+                c, "startup", p.wsgi_module, *([p.asgi_module] if p.asgi_module else [])
             ),
-            "Django check failed. Review manage.py check --deploy",
+            "Startup failed. Check Django imports and dependencies",
             enabled=live,
         )
-    for key, f in [("static", c.static), ("media", c.media)]:
-        root = local(f.root)
-        add(
-            key + ".directory",
-            root.is_dir,
-            "Directory missing. Run deploykit fix --" + key,
-            auto=True,
-        )
-        add(
-            key + ".access",
-            lambda: os.access(root, os.R_OK | os.W_OK | os.X_OK),
-            "Directory inaccessible. Check app owner and group",
-            enabled=root.exists(),
-        )
-        if key == "static":
+        for key, args in [
+            ("django.system", ["check"]),
+            ("security.deploy", ["check", "--deploy", "--fail-level", "WARNING"]),
+        ]:
             add(
-                "static.assets",
-                lambda: any(x.suffix in (".css", ".js") for x in root.rglob("*")),
-                "No CSS or JS found. Review collectstatic and STORAGES",
-                True,
-            )
-            sample = next(
-                (
-                    x
-                    for x in root.rglob("*")
-                    if x.suffix in (".css", ".js") and x.is_file()
+                key,
+                lambda: (
+                    run(
+                        sys.executable,
+                        "manage.py",
+                        *args,
+                        "--settings",
+                        p.settings_module,
+                    )
+                    is not None
                 ),
-                None,
-            )
-            from urllib.parse import quote
-
-            add(
-                "static.http",
-                lambda: http(
-                    c, f.url + quote(Path(str(sample)).relative_to(root).as_posix())
-                ),
-                "File unavailable. Align URL and server alias",
-                enabled=online and sample is not None,
-                ok=lambda r: r["status"] == 200,
-            )
-        else:
-            add(
-                "media.private",
-                lambda: not (root / "private").exists(),
-                "Private uploads under public root. Move behind authorized views",
-            )
-            add(
-                "media.http",
-                lambda: http(c, f.url + "deploykit-public.txt"),
-                "Public marker unavailable. Review alias and permissions",
-                True,
-                online and (root / "deploykit-public.txt").exists(),
-                lambda r: r["status"] == 200,
-            )
-    add(
-        "database.connection",
-        lambda: runtime(c, "db"),
-        "Database unavailable. Check driver, credentials, version and timeout",
-        enabled=live,
-    )
-    add(
-        "database.migrations",
-        lambda: runtime(c, "pending"),
-        "Migrations pending or unreadable. Inspect migrate --plan",
-        True,
-        live,
-        lambda v: not v,
-    )
-    info = {}
-    if live and category in ("", "security", "static", "media", "email"):
-        try:
-            info = runtime(
-                c,
-                "info",
-                d.domain,
-                c.static.url,
-                c.static.root,
-                c.media.url,
-                c.media.root,
-            )
-        except Exception:
-            pass
-    for cat, keys in {
-        "security": "debug key hosts csrf cookies https",
-        "static": "static dirs storage white",
-        "media": "media",
-        "email": "tls sender",
-    }.items():
-        for k in keys.split():
-            add(
-                cat + "." + k,
-                lambda: info.get(k),
-                "Unsafe or unreadable setting. Review Django " + k + " configuration",
+                "Django check failed. Review manage.py check --deploy",
                 enabled=live,
-                ok=lambda v: v is (k != "debug"),
             )
-    add(
-        "email.dns",
-        lambda: bool(socket.getaddrinfo(info["smtp"], info["port"])),
-        "SMTP host unresolved. Check EMAIL_HOST",
-        enabled=live and online,
-    )
+        for key, f in [("static", c.static), ("media", c.media)]:
+            root = local(f.root)
+            add(
+                key + ".directory",
+                root.is_dir,
+                "Directory missing. Run deploykit fix --" + key,
+                auto=True,
+            )
+            add(
+                key + ".access",
+                lambda: os.access(root, os.R_OK | os.W_OK | os.X_OK),
+                "Directory inaccessible. Check app owner and group",
+                enabled=root.exists(),
+            )
+            if key == "static":
+                add(
+                    "static.assets",
+                    lambda: any(x.suffix in (".css", ".js") for x in root.rglob("*")),
+                    "No CSS or JS found. Review collectstatic and STORAGES",
+                    True,
+                )
+                sample = next(
+                    (
+                        x
+                        for x in root.rglob("*")
+                        if x.suffix in (".css", ".js") and x.is_file()
+                    ),
+                    None,
+                )
+                from urllib.parse import quote
 
-    def smtp_port():
-        with socket.create_connection(
-            (info["smtp"], info["port"]), c.healthcheck.timeout
-        ):
-            return True
+                add(
+                    "static.http",
+                    lambda: http(
+                        c, f.url + quote(Path(str(sample)).relative_to(root).as_posix())
+                    ),
+                    "File unavailable. Align URL and server alias",
+                    enabled=online and sample is not None,
+                    ok=lambda r: r["status"] == 200,
+                )
+            else:
+                add(
+                    "media.private",
+                    lambda: not (root / "private").exists(),
+                    "Private uploads under public root. Move behind authorized views",
+                )
+                add(
+                    "media.http",
+                    lambda: http(c, f.url + "deploykit-public.txt"),
+                    "Public marker unavailable. Review alias and permissions",
+                    True,
+                    online and (root / "deploykit-public.txt").exists(),
+                    lambda r: r["status"] == 200,
+                )
+        add(
+            "database.connection",
+            lambda: runtime(c, "db"),
+            "Database unavailable. Check driver, credentials, version and timeout",
+            enabled=live,
+        )
+        add(
+            "database.migrations",
+            lambda: runtime(c, "pending"),
+            "Migrations pending or unreadable. Inspect migrate --plan",
+            True,
+            live,
+            lambda v: not v,
+        )
+        info = {}
+        if live and category in ("", "security", "static", "media", "email"):
+            try:
+                info = runtime(
+                    c,
+                    "info",
+                    d.domain,
+                    c.static.url,
+                    c.static.root,
+                    c.media.url,
+                    c.media.root,
+                )
+            except Exception:
+                pass
+        for cat, keys in {
+            "security": "debug key hosts csrf cookies https",
+            "static": "static dirs storage white",
+            "media": "media",
+            "email": "tls sender",
+        }.items():
+            for k in keys.split():
+                add(
+                    cat + "." + k,
+                    lambda: info.get(k),
+                    "Unsafe or unreadable setting. Review Django "
+                    + k
+                    + " configuration",
+                    enabled=live,
+                    ok=lambda v: v is (k != "debug"),
+                )
+        add(
+            "email.dns",
+            lambda: bool(socket.getaddrinfo(info["smtp"], info["port"])),
+            "SMTP host unresolved. Check EMAIL_HOST",
+            enabled=live and online,
+        )
 
-    add(
-        "email.port",
-        smtp_port,
-        "Cannot connect. Check SMTP port and outbound firewall rules",
-        enabled=live and online,
-    )
-    add(
-        "email.authentication",
-        lambda: runtime(c, "smtp"),
-        "SMTP failure. Check port, credentials and exactly one TLS mode",
-        enabled=live and online,
-    )
+        def smtp_port():
+            with socket.create_connection(
+                (info["smtp"], info["port"]), c.healthcheck.timeout
+            ):
+                return True
+
+        add(
+            "email.port",
+            smtp_port,
+            "Cannot connect. Check SMTP port and outbound firewall rules",
+            enabled=live and online,
+        )
+        add(
+            "email.authentication",
+            lambda: runtime(c, "smtp"),
+            "SMTP failure. Check port, credentials and exactly one TLS mode",
+            enabled=live and online,
+        )
     add(
         "network.dns",
         lambda: bool(socket.getaddrinfo(d.domain, 443)),
@@ -481,6 +503,8 @@ def diagnose(c: Config, category="", live=False, online=False):
         "Possible tracked credentials. Remove and rotate",
         enabled=Path(".git").exists(),
     )
+    if not isinstance(p, Project):
+        return rows
     add(
         "security.audit",
         lambda: run("pip-audit", "--local", timeout=120) is not None,

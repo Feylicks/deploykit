@@ -6,7 +6,7 @@ from abc import ABC, abstractmethod
 from contextlib import contextmanager
 from pathlib import Path
 
-from .config import Config, environment, local, run
+from .config import Config, Project, environment, local, run
 from .doctor import http, runtime
 from .generators import bundle, generate, names, render
 from .recovery import record, snapshot, state
@@ -20,6 +20,8 @@ class Host(ABC):
         self.execute = execute
 
     def manage(self, *args):
+        if not isinstance(self.c.project, Project):
+            raise ValueError()
         return self.execute(
             sys.executable,
             "manage.py",
@@ -113,11 +115,21 @@ class Docker(Host):
         )
 
     def preflight(self):
+        if not isinstance(self.c.project, Project):
+            from .web import entry, production
+
+            if not entry(self.c.project.framework == "laravel") or (
+                self.c.deployment.environment == "production" and not production(self.c)
+            ):
+                raise ValueError("environment")
         if not local(".env").is_file() or "missing" in environment(self.c).values():
             raise ValueError("environment")
         if local("Dockerfile.dockerignore").exists():
             raise PermissionError()
-        if self.c.database.engine == "postgresql":
+        if (
+            isinstance(self.c.project, Project)
+            and self.c.database.engine == "postgresql"
+        ):
             secret = local(".deploykit/pg_admin")
             if (
                 not secret.is_file()
@@ -129,11 +141,32 @@ class Docker(Host):
         self.execute("docker", "info")
 
     def manage(self, *args):
+        if self.c.project.framework == "laravel":
+            if args[0] != "migrate":
+                raise ValueError()
+            return self.compose(
+                "run",
+                "--rm",
+                "web",
+                "php",
+                "artisan",
+                "migrate",
+                "--force",
+                "--pretend" if "--plan" in args else "--no-interaction",
+            )
+        if self.c.project.framework != "django":
+            raise ValueError()
         return self.compose("run", "--rm", "web", "python", "manage.py", *args)
 
     def prepare(self):
         self.compose("config", "--quiet")
         self.compose("build", "web")
+        if self.c.project.framework == "nodejs":
+            return self.compose(
+                "run", "--rm", "web", "npm", "ls", "--omit=dev", "--depth=0"
+            )
+        if self.c.project.framework == "laravel":
+            return self.compose("run", "--rm", "web", "php", "artisan", "--version")
         self.manage("check", "--database", "default")
         self.security_check()
         self.manage(
@@ -181,12 +214,23 @@ def deploy(
             raise ValueError()
         return bundle(c, False, dry)
     files = [names[k] for k in host.files]
-    migrate = not skip_migrations
-    collect = c.static.collect and not skip_static
+    framework = c.project.framework
+    if framework != "django" and not isinstance(host, Docker):
+        raise ValueError()
+    inputs = {
+        "nodejs": ["package.json", "package-lock.json"],
+        "laravel": ["composer.json", "composer.lock", "artisan", "public/index.php"],
+        "django": ["requirements.txt", "manage.py"],
+    }[framework]
+    if framework == "django":
+        inputs.append(c.project.wsgi_module.replace(".", "/") + ".py")
+    migrate = not skip_migrations and framework != "nodejs"
+    collect = framework == "django" and c.static.collect and not skip_static
     plan = dict(
         provider=c.deployment.provider,
         files=files,
-        install="requirements.txt",
+        install=inputs[0],
+        framework=framework,
         migrate=migrate,
         collect=collect,
         restart=True,
@@ -204,14 +248,7 @@ def deploy(
         raise PermissionError()
     if not c.backup.enabled or not os.access(".", os.W_OK):
         raise PermissionError()
-    if not all(
-        local(k).is_file()
-        for k in (
-            "manage.py",
-            "requirements.txt",
-            c.project.wsgi_module.replace(".", "/") + ".py",
-        )
-    ):
+    if not all(local(k).is_file() for k in inputs):
         raise FileNotFoundError()
     for key in host.files:
         path = local(names[key])

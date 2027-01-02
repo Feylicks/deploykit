@@ -54,7 +54,15 @@ def render(c: Config, key: str) -> str:
         c.deployment.provider == "cpanel" and c.deployment.apache_indexes
     ):
         raise PermissionError("Apache capability unconfirmed")
-    data = templates.get_template(key + ".j2").render(
+    template = key
+    if c.project.framework != "django":
+        if key in ("ignore", "docker"):
+            template = c.project.framework + "-" + key
+        elif key == "compose":
+            template = "web-compose"
+        elif key not in ("env", "gitignore", "nginx", "nginx-bootstrap"):
+            raise ValueError("unsupported generator")
+    data = templates.get_template(template + ".j2").render(
         c=c, p=c.project, d=c.deployment, keys=sorted(environment(c))
     )
     if names[key].endswith(".py"):
@@ -136,6 +144,8 @@ def screen(data: bytes):
 
 
 def bundle(c, source, dry):
+    if c.project.framework != "django":
+        raise ValueError("Django only")
     req = local("requirements.txt").read_bytes()
     screen(req)
     if re.search(rb"://|^\s*-|@", req, re.M):

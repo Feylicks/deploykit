@@ -35,6 +35,11 @@ class Project(Model):
     ] = []
 
 
+class WebProject(Model):
+    name: Slug
+    framework: Literal["nodejs", "laravel"]
+
+
 class Deployment(Model):
     provider: Provider
     domain: str = Field(
@@ -77,7 +82,7 @@ class Health(Model):
 
 class Config(Model):
     version: Literal[1] = 1
-    project: Project
+    project: Project | WebProject
     deployment: Deployment
     database: Database = Database()
     static: Static = Static(url="/static/", root="staticfiles")
@@ -89,8 +94,17 @@ class Config(Model):
 
     @model_validator(mode="after")
     def separate(self):
+        if (
+            isinstance(self.project, WebProject)
+            and self.deployment.provider != "docker"
+        ):
+            raise ValueError("Node.js and Laravel require Docker")
         roots = {self.static.root.lower(), self.media.root.lower()}
-        packages = {pkg.lower() for pkg in self.project.docker_packages}
+        packages = (
+            {pkg.lower() for pkg in self.project.docker_packages}
+            if isinstance(self.project, Project)
+            else set()
+        )
         if packages & (
             roots
             | {
@@ -115,7 +129,9 @@ class Config(Model):
                 "data",
                 "env",
                 "node_modules",
-                self.project.settings_module.split(".")[0].lower(),
+                self.project.settings_module.split(".")[0].lower()
+                if isinstance(self.project, Project)
+                else "vendor",
             }
         ):
             raise ValueError("unsafe roots")
@@ -191,6 +207,12 @@ def load(path: Path) -> Config:
 
 def environment(c: Config) -> dict[str, str]:
     vals = dotenv_values(local(".env"), interpolate=False)
+    if isinstance(c.project, WebProject):
+        return {
+            k: "file" if vals.get(k) else "missing"
+            for k in sorted(set(c.required) | set(vals))
+            if re.fullmatch("[A-Z_][A-Z_0-9]*", k) and (k in c.required or vals.get(k))
+        }
     keys = (
         set(c.required)
         | set(vals)
@@ -203,7 +225,19 @@ def environment(c: Config) -> dict[str, str]:
     }
 
 
-def detect(provider: Provider, domain: str) -> tuple[Config, dict]:
+def detect(provider: Provider, domain: str, framework: str = "") -> tuple[Config, dict]:
+    if not framework:
+        framework = (
+            "django"
+            if local("manage.py").is_file()
+            else "laravel"
+            if local("artisan").is_file()
+            else "nodejs"
+        )
+    if framework != "django":
+        from .web import detect_web
+
+        return detect_web(provider, domain, framework)
     src = local("manage.py").read_text("utf8")
     match = re.search(r"""DJANGO_SETTINGS_MODULE['"]\s*,\s*['"]([\w.]+)""", src)
     if not match:

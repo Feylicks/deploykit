@@ -1,0 +1,10 @@
+FROM node:24-bookworm-slim
+WORKDIR /app
+ENV NODE_ENV=production PORT=8000
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts --omit=dev --no-audit --no-fund
+COPY . .
+USER node
+EXPOSE 8000
+HEALTHCHECK --interval=10s --timeout=5s --retries=6 CMD ["node","-e","require('http').get({hostname:'127.0.0.1',port:8000,path:'{{ c.healthcheck.path }}',headers:{host:'{{ d.domain }}'}}, r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+CMD ["npm","start"]

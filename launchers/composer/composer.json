@@ -1,0 +1,8 @@
+{
+  "name": "feylicks/deploykit",
+  "description": "Local Laravel launcher for the DeployKit Python CLI",
+  "type": "library",
+  "license": "MIT",
+  "require": {"php": ">=8.2"},
+  "bin": ["bin/deploykit"]
+}

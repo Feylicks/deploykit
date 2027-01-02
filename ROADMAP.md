@@ -1,4 +1,11 @@
 # Implementation plan
+
+## Verification update
+
+All 16 jobs passed for private commit 7e5c9f0 across [CI](https://github.com/Feylicks/deploykit/actions/runs/53257999425) and [Integration](https://github.com/Feylicks/deploykit/actions/runs/53257999594), including persistent Celery Beat scheduling.
+
+Node.js and Laravel are Docker previews. Local Docker tests verified Node 24 health and Laravel 12 on PHP 8.3 Apache with three SQLite migrations and HTTP 200 on /up. Local npm and Composer launcher installation was exercised offline. Remaining work includes staging behind real TLS, image advisory remediation, application-specific dependency review and recovery drills. No release has been authorized.
+
 Checked stages indicate a locally implemented baseline. Outstanding release gates and unsupported features are listed below.
 
 - [x] 1. Typed configuration, inspection without Django imports, CLI, packaging and CI

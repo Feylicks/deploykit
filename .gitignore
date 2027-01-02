@@ -2,6 +2,8 @@
 !.env.example
 .venv/
 .deploykit/
+node_modules/
+vendor/
 __pycache__/
 *.pyc
 *.sqlite3

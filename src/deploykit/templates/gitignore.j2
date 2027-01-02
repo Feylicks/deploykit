@@ -7,5 +7,10 @@
 .venv/
 .deploykit/
 __pycache__/
-{{ c.static.root }}/
+{% if p.framework=="nodejs" %}node_modules/
+{% elif p.framework=="laravel" %}vendor/
+storage/*.key
+storage/logs/
+bootstrap/cache/*.php
+{% endif %}{{ c.static.root }}/
 {{ c.media.root }}/

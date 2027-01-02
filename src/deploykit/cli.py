@@ -63,11 +63,17 @@ def guide(ctx: typer.Context):
 
 
 @app.command(help="Detect a project. Example: deploykit init --target docker")
-def init(ctx: typer.Context, target: str = "", domain: str = "localhost"):
+def init(
+    ctx: typer.Context, target: str = "", domain: str = "localhost", framework: str = ""
+):
     o = ctx.obj
+    if not target and (
+        framework in ("nodejs", "laravel") or not Path("manage.py").is_file()
+    ):
+        target = "docker"
     if not target and not (o["non_interactive"] or o["json"] or o["yes"]):
         target = typer.prompt("Provider (cpanel/vps/docker)", default="cpanel")
-    c, facts = detect(target or "cpanel", domain)  # type: ignore[arg-type]
+    c, facts = detect(target or "cpanel", domain, framework)  # type: ignore[arg-type]
     p = local(o["config"])
     if not o["dry_run"]:
         with p.open("x", encoding="utf8") as f:
@@ -95,7 +101,10 @@ def main():
         flags.extend(args[i : i + 2])
         del args[i : i + 2]
     for p in [Path.cwd(), *Path.cwd().parents]:
-        if (p / "manage.py").is_file() or (p / "deploykit.yml").exists():
+        if any(
+            (p / name).is_file()
+            for name in ("manage.py", "deploykit.yml", "artisan", "package.json")
+        ):
             os.chdir(p)
             break
     try:
@@ -217,7 +226,20 @@ def approval(o, confirm):
 def configuration(ctx):
     from .config import load
 
-    return load(local(ctx.obj["config"]))
+    c = load(local(ctx.obj["config"]))
+    if c.project.framework != "django":
+        name = ctx.command.name
+        action = ctx.params.get("action")
+        if (
+            name in ("fix", "package", "static", "media", "email")
+            or name == "database"
+            or (name == "ssl" and action == "provision")
+            or (name == "migrate" and c.project.framework != "laravel")
+        ):
+            raise SafeError("This operation is unavailable for " + c.project.framework)
+        if name in ("restart", "logs", "migrate") and c.deployment.provider != "docker":
+            raise SafeError("Use the Docker provider for this framework")
+    return c
 
 
 @app.command(help="Write a new template. Example: deploykit generate passenger")
@@ -290,6 +312,12 @@ def deploy(
         c.deployment = Deployment.model_validate(
             {**c.deployment.model_dump(), "provider": target}
         )
+    if c.project.framework != "django" and (
+        bundle or c.deployment.provider != "docker"
+    ):
+        raise SafeError("Node.js and Laravel deployment currently requires Docker")
+    if c.project.framework == "nodejs":
+        skip_migrations = True
     if not (skip_migrations or approve_migrations or bundle or o["dry_run"]):
         raise SafeError(
             "Review migrate --plan then choose --approve-migrations or --skip-migrations"

@@ -2,6 +2,8 @@
 
 # DeployKit
 
+[Install the Node.js and Laravel preview](frameworks.md) with local npm or Composer launchers.
+
 Deploy smarter. Debug faster. Ship confidently.
 
 ## Installation and quick start
