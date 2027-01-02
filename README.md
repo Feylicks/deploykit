@@ -2,7 +2,7 @@
 
 # DeployKit
 
-[Node.js and Laravel preview](docs/frameworks.md) includes local npm and Composer launchers and Docker Compose deployment.
+[Node.js and Laravel preview](docs/frameworks.md) includes local npm and Composer launchers, direct cPanel and VPS hosting, and Docker Compose deployment.
 
 **Deploy smarter. Debug faster. Ship confidently.**
 

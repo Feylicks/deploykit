@@ -44,9 +44,12 @@ def test_checks(site, monkeypatch, capsys):
         fw == "laravel"
     )
     assert invoke(monkeypatch, capsys, "package", code=2)["error"]
-    assert invoke(
-        monkeypatch, capsys, "deploy", "--target", "vps", "--dry-run", code=2
-    )["error"]
+    assert (
+        invoke(monkeypatch, capsys, "deploy", "--target", "vps", "--dry-run")[
+            "provider"
+        ]
+        == "vps"
+    )
     assert invoke(monkeypatch, capsys, "generate", "docker")["created"]
     assert "manage.py" not in Path("Dockerfile").read_text()
     assert ".env" in Path(".dockerignore").read_text()
@@ -92,3 +95,70 @@ def test_invalid(site):
     if lar:
         with pytest.raises(ValueError):
             web.detect_web("docker", "localhost", "laravel")
+
+
+@pytest.mark.parametrize("target", ["vps", "cpanel"])
+def test_direct(site, target):
+    site.deployment.provider = target
+    site.project.name = "storefront"
+    site.deployment.cpanel_user = "storefront"
+    site.deployment.passenger_touch = True
+    calls = []
+    host = providers.Direct(site, lambda *args, **opts: calls.append(args))
+    assert isinstance(providers.host_for(site), providers.Direct)
+    with pytest.raises(PermissionError):
+        host.preflight()
+    diagnose(site, "hosting")
+    rendered = "".join(render(site, k) for k in host.files)
+    host.prepare()
+    host.restart()
+    assert host.logs(4)
+    assert "manage.py" not in str(calls)
+    if site.project.framework == "laravel":
+        assert "dk-storefront.sock" in rendered and "index.php" in rendered
+        host.manage("migrate", "--plan")
+        host.manage("migrate", "--noinput")
+        assert "--pretend" in calls[-2] and "--force" in calls[-1]
+    else:
+        assert (
+            "PassengerAppType node" if target == "cpanel" else "NoNewPrivileges=true"
+        ) in rendered
+        with pytest.raises(ValueError):
+            host.manage("migrate")
+        with pytest.raises(ValueError):
+            render(site, "fpm")
+    if target == "cpanel":
+        site.deployment.cpanel_user = "root"
+        with pytest.raises(PermissionError):
+            render(site, "apache")
+
+
+@pytest.mark.parametrize("provider", ["vps", "cpanel"])
+def test_direct_preflight(site, provider, monkeypatch):
+    site.deployment.provider = provider
+    host = providers.Direct(site, lambda *args: None)
+    monkeypatch.setattr(host, "verify_account", lambda: None)
+    if host.php:
+        cached = Path("bootstrap/cache/config.php")
+        cached.touch()
+        with pytest.raises(PermissionError):
+            host.preflight()
+        cached.unlink()
+    elif host.panel:
+        with pytest.raises(PermissionError):
+            host.preflight()
+        site.deployment.passenger_touch = True
+        Path("server.cjs").touch()
+    else:
+        with pytest.raises(ValueError):
+            host.preflight()
+        Path(".env").write_text("NODE_ENV=production\nHOST=127.0.0.1\nPORT=8000\n")
+    host.preflight()
+    Path(".env").write_text(
+        "NODE_ENV=test\nAPP_ENV=production\nAPP_KEY=sample\nAPP_DEBUG=true\n"
+    )
+    with pytest.raises(ValueError):
+        host.preflight()
+    Path(".env").write_text("")
+    with pytest.raises(PermissionError):
+        host.preflight()

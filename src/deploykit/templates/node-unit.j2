@@ -1,0 +1,17 @@
+[Unit]
+Description={{ p.name }} Node.js
+After=network.target
+[Service]
+User={{ p.name }}
+WorkingDirectory=/srv/{{ p.name }}
+ExecStart=/usr/bin/node --env-file=.env /usr/bin/npm start
+Restart=on-failure
+RestartSec=5
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateDevices=true
+NoNewPrivileges=true
+UMask=0027
+[Install]
+WantedBy=multi-user.target

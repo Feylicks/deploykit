@@ -143,6 +143,33 @@ def check_web(c, add, live):
             "Review npm ci and dependencies",
             enabled=live,
         )
+    if c.deployment.provider != "docker":
+        panel = c.deployment.provider == "cpanel"
+        account = c.deployment.cpanel_user if panel else c.project.name
+        add(
+            "hosting.account",
+            lambda: account and account not in ("root", "daemon", "nobody"),
+            "Select an unprivileged account",
+        )
+        add(
+            "hosting.path",
+            lambda: (
+                Path.cwd()
+                == (
+                    Path("/home") / str(account) / "app"
+                    if panel
+                    else Path("/srv") / str(account)
+                )
+            ),
+            "Verify the direct deployment path",
+        )
+        if panel and not laravel:
+            add(
+                "hosting.passenger",
+                lambda: c.deployment.passenger_touch and local("server.cjs").is_file(),
+                "Confirm Passenger restart and server.cjs",
+            )
+        return
     add(
         "hosting.docker",
         lambda: bool(shutil.which("docker")),

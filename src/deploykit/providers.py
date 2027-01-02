@@ -106,6 +106,146 @@ class VPS(Host):
         ]
 
 
+class Direct(Host):
+    """Run trusted code under a pre-provisioned unprivileged application account."""
+
+    def __init__(self, c, execute=run):
+        super().__init__(c, execute)
+        self.panel = c.deployment.provider == "cpanel"
+        self.php = c.project.framework == "laravel"
+        self.files = ("apache",) if self.panel else ("nginx",)
+        if self.php:
+            self.files += ("fpm",)
+        elif not self.panel:
+            self.files += ("systemd",)
+
+    def verify_account(self):
+        if sys.platform == "win32":
+            raise PermissionError()
+        import getpass
+
+        account = self.c.deployment.cpanel_user if self.panel else self.c.project.name
+        if (
+            os.name != "posix"
+            or not account
+            or account in ("root", "nobody", "daemon")
+            or getpass.getuser() != account
+        ):
+            raise PermissionError()
+        if (
+            os.geteuid() == 0
+            or Path.cwd().stat().st_uid != os.geteuid()
+            or Path.cwd().owner() != account
+        ):
+            raise PermissionError()
+        root = Path("/home") / account / "app" if self.panel else Path("/srv") / account
+        if Path.cwd() != root:
+            raise PermissionError()
+        path = local(".env")
+        env = path.stat()
+        if (
+            not path.is_file()
+            or env.st_mode & 0o077
+            or env.st_uid != os.geteuid()
+            or env.st_nlink != 1
+            or root.stat().st_mode & 0o022
+        ):
+            raise PermissionError()
+
+    def preflight(self):
+        from .web import entry, production
+
+        self.verify_account()
+        if "missing" in environment(self.c).values():
+            raise PermissionError()
+        if not entry(self.php) or (
+            self.c.deployment.environment == "production" and not production(self.c)
+        ):
+            raise ValueError()
+        if self.php:
+            for name in ("storage", "bootstrap/cache"):
+                if not os.access(local(name), os.W_OK):
+                    raise PermissionError()
+            if local("bootstrap/cache/config.php").exists():
+                raise PermissionError("clear stale config first")
+        elif self.panel:
+            if (
+                not self.c.deployment.passenger_touch
+                or not local("server.cjs").is_file()
+            ):
+                raise PermissionError()
+        else:
+            self.execute("systemctl", "cat", self.c.project.name + ".service")
+        local("public")
+        if not self.php and not self.panel:
+            from dotenv import dotenv_values
+
+            values = dotenv_values(local(".env"), interpolate=False)
+            if values.get("HOST") != "127.0.0.1" or values.get("PORT") != "8000":
+                raise ValueError("bind loopback")
+
+    def prepare(self):
+        if self.php:
+            self.execute(
+                "composer",
+                "install",
+                "--no-dev",
+                "--prefer-dist",
+                "--no-plugins",
+                "--no-scripts",
+                "--no-interaction",
+                "--optimize-autoloader",
+                timeout=600,
+            )
+            self.execute("php", "artisan", "package:discover", "--no-interaction")
+            self.execute("php", "artisan", "--version")
+        else:
+            local("public").mkdir(exist_ok=True)
+            self.execute(
+                "npm",
+                "ci",
+                "--omit=dev",
+                "--ignore-scripts",
+                "--no-audit",
+                "--no-fund",
+                timeout=600,
+            )
+            self.execute("npm", "ls", "--omit=dev", "--depth=0")
+
+    def manage(self, *args):
+        if not self.php or args[0] != "migrate":
+            raise ValueError()
+        return self.execute(
+            "php",
+            "artisan",
+            "migrate",
+            "--force",
+            "--no-interaction",
+            *(["--pretend"] if "--plan" in args else []),
+            timeout=300,
+        )
+
+    def restart(self):
+        if self.php:
+            self.execute("php", "artisan", "view:clear", "--no-interaction")
+            self.execute("php", "artisan", "route:clear", "--no-interaction")
+        elif self.panel:
+            Passenger(self.c, self.execute).restart()
+        else:
+            VPS(self.c, self.execute).restart()
+
+    def logs(self, n):
+        if self.php:
+            return ["tail", "-n", str(n), str(local("storage/logs/laravel.log"))]
+        return (Passenger if self.panel else VPS)(self.c, self.execute).logs(n)
+
+
+def host_for(c):
+    if c.project.framework != "django" and c.deployment.provider != "docker":
+        return Direct(c)
+    return providers[c.deployment.provider](c)
+
+
 class Docker(Host):
     files = ("ignore", "docker", "compose")
 
@@ -208,15 +348,13 @@ def lock():
 def deploy(
     c, approve, dry, skip_migrations, skip_static, archive, authorize_migrations
 ):
-    host = providers[c.deployment.provider](c)
+    host = host_for(c)
     if archive:
         if not isinstance(host, Passenger):
             raise ValueError()
         return bundle(c, False, dry)
     files = [names[k] for k in host.files]
     framework = c.project.framework
-    if framework != "django" and not isinstance(host, Docker):
-        raise ValueError()
     inputs = {
         "nodejs": ["package.json", "package-lock.json"],
         "laravel": ["composer.json", "composer.lock", "artisan", "public/index.php"],

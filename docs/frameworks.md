@@ -40,4 +40,36 @@ Set APP_ENV=production, APP_DEBUG=false and a stable, securely generated APP_KEY
 
 Initialization detects manage.py first, then artisan, then package.json. Use --framework to disambiguate. Run doctor without a category for environment and security checks. Only use --live in trusted projects. Set additional mandatory variable names in deploykit.yml under required. Restrict .env to the owner. Avoid Compose interpolation in secrets and verify the effective environment privately.
 
-Use generate docker and generate compose to inspect files. Compose binds loopback port 8000. Configure a TLS reverse proxy and the public health URL before an approved deployment. Review build contexts for secrets and test the application's actual routes. A dry run displays a plan without starting services. These previews support Docker Compose. Direct Passenger and systemd deployment, Django repairs, database transfers and automatic source rollback are outside this preview.
+Use generate docker and generate compose to inspect files. Compose binds loopback port 8000. Configure a TLS reverse proxy and the public health URL before an approved deployment. Review build contexts for secrets and test the application's actual routes. A dry run displays a plan without starting services. Django repairs, database transfers and automatic source rollback are outside this preview.
+
+## Direct Linux hosting
+
+Run DeployKit on the target host as the application's unprivileged owner. Start in a trusted, staged release directory with a filesystem snapshot and a separate database backup. Keep the tooling virtual environment outside the application. Dependency installation replaces local dependencies. Use a maintenance window and keep the previous release available for rollback.
+
+For cPanel, put the application in /home/ACCOUNT/app and run the following commands with your actual domain and framework.
+
+```sh
+deploykit init --target cpanel --framework nodejs --domain app.example.org
+# Set deployment.cpanel_user to ACCOUNT in deploykit.yml.
+deploykit generate apache
+deploykit doctor --category hosting
+deploykit deploy --dry-run
+```
+
+Ask the hosting administrator to review and install the Apache virtual host through the supported include mechanism. The document root must be public. Ensure TLS certificates and Apache SSL, headers and Passenger modules are available. Node requires a CommonJS server.cjs entry, a start script and Passenger Node support. Set runtime variables through the hosting panel. Enable deployment.passenger_touch only after confirming tmp/restart.txt is supported. Laravel requires proxy_fcgi and the FPM setup below.
+
+For VPS, use /srv/ACCOUNT and set project.name to the dedicated account name. Use lowercase letters, digits and underscores starting with a letter.
+
+```sh
+deploykit init --target vps --framework laravel --domain app.example.org
+deploykit generate nginx
+deploykit generate fpm
+deploykit doctor --category hosting
+deploykit deploy --dry-run
+```
+
+For Node.js on VPS, substitute nodejs and generate systemd instead of fpm. Install Node 24 at /usr/bin/node and npm at /usr/bin/npm. The unit runs npm through Node and loads .env as the service user. Set HOST=127.0.0.1 and PORT=8000 and ensure your application honors both. Have an administrator verify and install the unit as ACCOUNT.service, grant permission to restart only that service, configure TLS, test Nginx and reload it. Confirm no public listener on port 8000.
+
+For Laravel on either host, generate fpm and have an administrator install the pool with the matching account and group. The example assumes a www-data web server and /run/php/dk-ACCOUNT.sock. Verify actual permissions, PHP extensions and pool settings before enabling it. Only public/index.php should execute. Use a host database path for SQLite. Clear stale configuration caches before deploying. The Laravel restart operation clears route and view caches. FPM checks timestamps on every request. Reload FPM and restart queue workers separately when required.
+
+Keep .env owner-only (0600), the application directory free of group or world write permissions, and all administrator configuration in reviewed root-owned copies. Verify that public contains no secrets or writable scripts. Use doctor and deploy --dry-run before deploy. For Laravel explicitly choose --approve-migrations or --skip-migrations. Confirm the plan interactively. After deployment verify the public HTTPS endpoint and the running revision. The CLI uses the current host and does not provision accounts, copy source over SSH, install privileged configuration or issue certificates.

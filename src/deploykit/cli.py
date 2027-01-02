@@ -237,8 +237,6 @@ def configuration(ctx):
             or (name == "migrate" and c.project.framework != "laravel")
         ):
             raise SafeError("This operation is unavailable for " + c.project.framework)
-        if name in ("restart", "logs", "migrate") and c.deployment.provider != "docker":
-            raise SafeError("Use the Docker provider for this framework")
     return c
 
 
@@ -312,10 +310,8 @@ def deploy(
         c.deployment = Deployment.model_validate(
             {**c.deployment.model_dump(), "provider": target}
         )
-    if c.project.framework != "django" and (
-        bundle or c.deployment.provider != "docker"
-    ):
-        raise SafeError("Node.js and Laravel deployment currently requires Docker")
+    if c.project.framework != "django" and bundle:
+        raise SafeError("Bundles require Django")
     if c.project.framework == "nodejs":
         skip_migrations = True
     if not (skip_migrations or approve_migrations or bundle or o["dry_run"]):
@@ -416,10 +412,10 @@ for cmd, actions in groups.items():
 @app.command(help="Read provider logs. Example: deploykit logs --tail 100")
 def logs(ctx: typer.Context, tail: int = 100, follow: bool = False):
     from .maintenance import logs
-    from .providers import providers
+    from .providers import host_for
 
     c = configuration(ctx)
-    for line in logs(providers[c.deployment.provider](c), tail, follow):
+    for line in logs(host_for(c), tail, follow):
         show(ctx.obj, {"line": line})
 
 

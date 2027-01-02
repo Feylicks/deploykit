@@ -94,11 +94,6 @@ class Config(Model):
 
     @model_validator(mode="after")
     def separate(self):
-        if (
-            isinstance(self.project, WebProject)
-            and self.deployment.provider != "docker"
-        ):
-            raise ValueError("Node.js and Laravel require Docker")
         roots = {self.static.root.lower(), self.media.root.lower()}
         packages = (
             {pkg.lower() for pkg in self.project.docker_packages}

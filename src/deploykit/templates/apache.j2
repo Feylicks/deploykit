@@ -12,14 +12,25 @@
     SSLCertificateKeyFile /etc/letsencrypt/live/{{ d.domain }}/privkey.pem
     SSLProtocol -all +TLSv1.2 +TLSv1.3
 {% endif %}    DocumentRoot "{{ root }}/public"
-    PassengerEnabled on
+{% if p.framework=="laravel" %}    PassengerEnabled off
+    <LocationMatch "(?i)^/(?!index\.php$).*\.(php[0-9]*|phtml|phar)(/|$)">
+        Require all denied
+    </LocationMatch>
+    <Location "/index.php">
+        SetHandler "proxy:unix:/run/php/dk-{{ d.cpanel_user }}.sock|fcgi://localhost/"
+    </Location>
+{% else %}    PassengerEnabled on
     PassengerAppRoot "{{ root }}"
-    PassengerAppType wsgi
+{% if p.framework=="nodejs" %}    PassengerAppType node
+    PassengerStartupFile server.cjs
+    PassengerNodejs /usr/bin/node
+    PassengerAppEnv production
+{% else %}    PassengerAppType wsgi
     PassengerStartupFile passenger_wsgi.py
     PassengerPython "{{ root }}/.venv/bin/python"
-    PassengerUser {{ d.cpanel_user }}
+{% endif %}    PassengerUser {{ d.cpanel_user }}
     PassengerFriendlyErrorPages off
-    RequestHeader unset Forwarded
+{% endif %}    RequestHeader unset Forwarded
     RequestHeader unset X-Forwarded-Host
     RequestHeader unset X-Forwarded-For
     RequestHeader unset X-Forwarded-Proto
@@ -29,8 +40,10 @@
         Options -Indexes -MultiViews -ExecCGI -FollowSymLinks
         AllowOverride None
         Require all granted
-    </Directory>
-    Alias "{{ c.static.url }}" "{{ root }}/{{ c.static.root }}/"
+{% if p.framework=="laravel" %}        DirectoryIndex index.php
+        FallbackResource /index.php
+{% endif %}    </Directory>
+{% if p.framework=="django" %}    Alias "{{ c.static.url }}" "{{ root }}/{{ c.static.root }}/"
     <Directory "{{ root }}/{{ c.static.root }}">
         PassengerEnabled off
         Options -Indexes -MultiViews -ExecCGI -FollowSymLinks
@@ -40,7 +53,7 @@
     <Location "{{ c.media.url }}">
         Require all denied
     </Location>
-    <LocationMatch "(^|/)\.">
+{% endif %}    <LocationMatch "(^|/)\.">
         Require all denied
     </LocationMatch>
 </VirtualHost>

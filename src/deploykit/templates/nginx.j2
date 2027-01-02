@@ -25,7 +25,22 @@
     }
     location {{ c.media.url }} { return 404; }
 {% endif %}    location ~ /\. { deny all; }
-    location / {
+{% if p.framework=="laravel" %}    root /srv/{{ p.name }}/public;
+    disable_symlinks on;
+    index index.php;
+    location / { try_files $uri $uri/ /index.php?$query_string; }
+    location = /index.php {
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $document_root/index.php;
+        fastcgi_param HTTP_PROXY "";
+        fastcgi_param HTTP_FORWARDED "";
+        fastcgi_param HTTP_X_FORWARDED_FOR "";
+        fastcgi_param HTTP_X_FORWARDED_HOST "";
+        fastcgi_param HTTP_X_FORWARDED_PROTO "";
+        fastcgi_pass unix:/run/php/dk-{{ p.name }}.sock;
+    }
+    location ~* \.(php[0-9]*|phar|phtml)(/|$) { return 404; }
+{% else %}    location / {
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Forwarded-For $remote_addr;
@@ -37,4 +52,4 @@
         proxy_set_header Proxy "";
         proxy_pass http://127.0.0.1:8000;
     }
-}
+{% endif %}}

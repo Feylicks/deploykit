@@ -14,6 +14,7 @@ templates = Environment(
     keep_trailing_newline=True,
 )
 names = {
+    "fpm": "deploykit-fpm.conf",
     "ignore": ".dockerignore",
     "passenger": "passenger_wsgi.py",
     "env": ".env.example",
@@ -54,10 +55,27 @@ def render(c: Config, key: str) -> str:
         c.deployment.provider == "cpanel" and c.deployment.apache_indexes
     ):
         raise PermissionError("Apache capability unconfirmed")
+    if key == "fpm" and c.project.framework != "laravel":
+        raise ValueError()
     template = key
     if c.project.framework != "django":
         if key in ("ignore", "docker"):
             template = c.project.framework + "-" + key
+        elif key == "systemd" and c.project.framework == "nodejs":
+            template = "node-unit"
+        elif key in ("apache", "fpm"):
+            if c.deployment.provider == "cpanel" and c.deployment.cpanel_user in (
+                None,
+                "root",
+                "daemon",
+                "nobody",
+            ):
+                raise PermissionError()
+            if c.deployment.provider != "cpanel" and (
+                c.project.name in ("root", "daemon", "nobody")
+                or not re.fullmatch("[a-z_][a-z0-9_-]{0,30}", c.project.name)
+            ):
+                raise ValueError()
         elif key == "compose":
             template = "web-compose"
         elif key not in ("env", "gitignore", "nginx", "nginx-bootstrap"):

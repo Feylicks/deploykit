@@ -3,7 +3,7 @@ COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends unzip libpq-dev && docker-php-ext-install pdo_mysql pdo_pgsql && rm -rf /var/lib/apt/lists/*
 RUN a2enmod rewrite && sed -i 's/Listen 80$/Listen 8000/' /etc/apache2/ports.conf && \
-    printf '%s\n' '<VirtualHost *:8000>' 'DocumentRoot /app/public' '<Directory /app/public>' 'Require all granted' 'Options -Indexes -MultiViews -FollowSymLinks +SymLinksIfOwnerMatch' 'AllowOverride None' 'FallbackResource /index.php' '</Directory>' '<LocationMatch "(^|/)\.">' 'Require all denied' '</LocationMatch>' '</VirtualHost>' > /etc/apache2/sites-available/000-default.conf
+    printf '%s\n' '<VirtualHost *:8000>' 'DocumentRoot /app/public' '<Directory /app/public>' 'Require all granted' 'Options -Indexes -MultiViews -FollowSymLinks +SymLinksIfOwnerMatch' 'AllowOverride None' 'FallbackResource /index.php' '</Directory>' '<LocationMatch "(?i)(^|/)\.|^/(?!index\.php$).*\.(php[0-9]*|phar|phtml)(/|$)">' 'Require all denied' '</LocationMatch>' '</VirtualHost>' > /etc/apache2/sites-available/000-default.conf
 COPY . .
 RUN mkdir -p /var/run/apache2 /var/lock/apache2 storage/app/private storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache data && \
     composer install --no-dev --prefer-dist --no-plugins --no-scripts --no-interaction --optimize-autoloader && \

@@ -9,7 +9,7 @@ from .config import Config, environment, local, run
 from .database import transfer
 from .doctor import diagnose, runtime
 from .generators import generate, names
-from .providers import Docker, lock, providers
+from .providers import Direct, Docker, host_for, lock
 from .recovery import record, records, repair, restore, snapshot, verified
 
 
@@ -76,7 +76,7 @@ def execute(
     online,
     dry,
 ):
-    host = providers[c.deployment.provider](c)
+    host = host_for(c)
     if command == "env":
         if action == "generate":
             return generate(c, "env", dry)
@@ -166,6 +166,8 @@ def execute(
         if not approve(plan, label):
             return plan
         with lock():
+            if isinstance(host, Direct):
+                host.preflight()
             if command == "restart":
                 if isinstance(host, Docker):
                     host.compose("restart", "web")

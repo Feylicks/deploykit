@@ -27,6 +27,17 @@ jobs:
         with:
           python-version: '3.12'
       - run: python scripts/hosting_tests.py
+      - name: Verify direct Node.js and Laravel hosting
+        run: |
+          docker build -f scripts/hosting/Direct.Dockerfile -t dkdirect:010 scripts/hosting
+          for provider in cpanel vps; do
+            for framework in nodejs laravel; do
+              docker run --rm --init --network none \
+                -v "$PWD/src:/repo/src:ro" -v "$PWD/scripts/hosting:/repo/scripts/hosting:ro" \
+                -v "$PWD/examples/node:/repo/node:ro" dkdirect:010 \
+                python -u /repo/scripts/hosting/direct.py "$provider" "$framework"
+            done
+          done
   services:
     runs-on: ubuntu-latest
     timeout-minutes: 30
