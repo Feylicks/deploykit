@@ -15,6 +15,9 @@ with tempfile.TemporaryDirectory() as tmp:
     try:
         os.chdir(shutil.copytree(root / "examples/demo", Path(tmp) / "site"))
         c, _ = detect("docker", "localhost")
+        Path("demo/.env").write_text("FAKE=canary")
+        Path("demo/private").mkdir()
+        Path("demo/private/secret.py").touch()
         for key in ("docker", "ignore", "compose"):
             generate(c, key, False)
         Path(".env").write_text("DJANGO_SECRET_KEY=" + secrets.token_hex(40))
@@ -35,6 +38,14 @@ with tempfile.TemporaryDirectory() as tmp:
             compose("up", "-d", "--wait", "--wait-timeout", "90", "web")
             compose("exec", "-T", "web", "python", "manage.py", "migrate", "--noinput")
             compose("exec", "-T", "web", "python", "manage.py", "check")
+            compose(
+                "exec",
+                "-T",
+                "web",
+                "python",
+                "-c",
+                "import os;from pathlib import Path;assert os.getuid()!=0 and not any(Path(p).exists() for p in ('.env','demo/.env','demo/private/secret.py'))",
+            )
             compose("restart", "web")
             compose("up", "-d", "--wait", "--wait-timeout", "90", "web")
         finally:

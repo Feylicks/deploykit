@@ -1,5 +1,5 @@
 # Security
-Report issues privately through GitHub private vulnerability reporting on Feylicks/deploykit once enabled. If unavailable, request a private contact without disclosing details. Supply affected versions and a sanitized reproduction. Never attach credentials, raw logs, backups or customer code.
+While this repository is private, contact the owner directly using an established private channel. GitHub private vulnerability reporting is a public-repository feature. If unavailable, request a private contact without disclosing details. Supply affected versions and a sanitized reproduction. Never attach credentials, raw logs, backups or customer code.
 
 Treat projects, dependencies, database dumps, deployment history and CI releases as executable trusted inputs. Keep the checkout and .deploykit private, outside public web roots. On Windows restrict the directory ACL to your user. Review generated files, backup contents and source archives before transferring them. Checksums identify corruption, not authorship. This release candidate has no independent security assessment.
 

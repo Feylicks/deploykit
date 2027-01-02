@@ -65,6 +65,12 @@ def render(c: Config, key: str) -> str:
 def generate(c, key, dry):
     path = local(names[key])
     data = render(c, key)
+    if key == "docker":
+        if local("Dockerfile.dockerignore").exists():
+            raise PermissionError("unexpected build override")
+        if path.exists() and path.read_text("utf8") != data:
+            raise FileExistsError()
+        generate(c, "ignore", dry)
     if path.exists():
         if path.read_text("utf8") != data:
             raise FileExistsError()

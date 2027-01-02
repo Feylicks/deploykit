@@ -3,7 +3,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && groupadd --gid 10001 web && useradd --uid 10001 --gid web web
-COPY . .
+COPY manage.py .
+{% for pkg in ([p.settings_module.split('.')[0]] + p.docker_packages)|unique %}COPY {{ pkg }}/ {{ pkg }}/
+{% endfor %}
 RUN mkdir -p data {{ c.static.root }} {{ c.media.root }} && chown web:web data {{ c.static.root }} {{ c.media.root }}
 USER web
 EXPOSE 8000

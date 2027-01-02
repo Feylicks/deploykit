@@ -197,7 +197,31 @@ def tasks():
 
     with start_worker(app, perform_ping_check=False, pool="solo"):
         assert double.delay(21).get(timeout=10) == 42
-    print("Redis and Celery worker passed", flush=True)
+        import time
+
+        from celery.beat import PersistentScheduler
+
+        # Use a registered worker task to prove the scheduler delivered via Redis.
+        app.conf.beat_schedule = {
+            "periodic": {
+                "task": double.name,
+                "args": (13,),
+                "schedule": 1.0,
+                "options": {"task_id": "fixture-periodic"},
+            }
+        }
+        scheduler = PersistentScheduler(
+            app=app, schedule_filename="beat-state", max_interval=1
+        )
+        try:
+            deadline = time.monotonic() + 15
+            result = app.AsyncResult("fixture-periodic")
+            while not result.ready() and time.monotonic() < deadline:
+                time.sleep(max(0.05, min(0.5, scheduler.tick())))
+            assert result.get(timeout=3) == 26
+        finally:
+            scheduler.close()
+    print("Redis, Celery worker and Beat scheduler passed", flush=True)
 
 
 def main():

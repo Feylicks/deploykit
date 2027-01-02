@@ -1,6 +1,12 @@
 x-app: &app
   build: .
   env_file: [.env]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+{% if c.database.engine == 'postgresql' %}  environment:
+    POSTGRES_PASSWORD: ""
+    POSTGRES_PASSWORD_FILE: ""
+{% endif %}
   volumes:
     - static:/app/{{ c.static.root }}
     - media:/app/{{ c.media.root }}
@@ -16,8 +22,9 @@ services:
   db:
     image: postgres:17
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_admin
       POSTGRES_DB: app
+    secrets: [pg_admin]
     volumes: ["pg:/var/lib/postgresql/data"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
@@ -40,3 +47,7 @@ services:
   data: {}
   cache: {}
   pg: {}
+{% if c.database.engine == "postgresql" %}secrets:
+  pg_admin:
+    file: .deploykit/pg_admin
+{% endif %}

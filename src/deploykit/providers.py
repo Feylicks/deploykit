@@ -105,7 +105,7 @@ class VPS(Host):
 
 
 class Docker(Host):
-    files = ("docker", "ignore", "compose")
+    files = ("ignore", "docker", "compose")
 
     def compose(self, *args):
         return self.execute(
@@ -115,6 +115,16 @@ class Docker(Host):
     def preflight(self):
         if not local(".env").is_file() or "missing" in environment(self.c).values():
             raise ValueError("environment")
+        if local("Dockerfile.dockerignore").exists():
+            raise PermissionError()
+        if self.c.database.engine == "postgresql":
+            secret = local(".deploykit/pg_admin")
+            if (
+                not secret.is_file()
+                or not secret.stat().st_size
+                or (os.name == "posix" and secret.stat().st_mode & 0o077)
+            ):
+                raise PermissionError()
         self.execute("docker", "compose", "version")
         self.execute("docker", "info")
 

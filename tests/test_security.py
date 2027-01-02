@@ -205,3 +205,49 @@ def test_missing_backup_server(project, monkeypatch):
         monkeypatch.setenv("DEPLOYKIT_DB_NAME", name)
         with pytest.raises(ValueError):
             transfer(project, "", "", lambda *args: True)
+
+
+def test_docker_boundary(project):
+    import yaml
+
+    from deploykit.generators import generate, render
+
+    project.database.engine = "postgresql"
+    data = yaml.safe_load(render(project, "compose"))
+    assert data["services"]["db"]["secrets"] == ["pg_admin"]
+    for service in ("web", "worker", "beat"):
+        s = data["services"][service]
+        assert not s.get("secrets") and s["environment"]["POSTGRES_PASSWORD"] == ""
+        assert s["cap_drop"] == ["ALL"]
+    generate(project, "docker", False)
+    assert (
+        local(".dockerignore").exists()
+        and "COPY . ." not in local("Dockerfile").read_text()
+    )
+    local("Dockerfile.dockerignore").touch()
+    with pytest.raises(PermissionError):
+        generate(project, "docker", False)
+
+
+def test_workflow_permissions():
+    import re
+    from pathlib import Path
+
+    import yaml
+
+    for file in (Path(__file__).resolve().parents[1] / ".github/workflows").glob(
+        "*.yml"
+    ):
+        doc = yaml.safe_load(file.read_text())
+        assert doc["permissions"] == {"contents": "read"}
+        for name, job in doc["jobs"].items():
+            if name == "publish":
+                assert (
+                    "APPROVED_" in job["if"]
+                    and job["permissions"]["id-token"] == "write"
+                )
+            for step in job["steps"]:
+                if "uses" in step:
+                    assert re.search(r"@[0-9a-f]{40}$", step["uses"])
+                    if step["uses"].startswith("actions/checkout@"):
+                        assert not step["with"]["persist-credentials"]

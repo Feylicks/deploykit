@@ -12,7 +12,7 @@ Production deployment and publication require separate authorization.
 
 ## Verification log
 
-1. Windows Python 3.12 foundation, detection, YAML and path tests passed after fixing drive-root paths. CI matrix pending.
+1. Windows Python 3.12 foundation, detection, YAML and path tests passed after fixing drive-root paths. See the completed GitHub matrix below.
 2. Eleven combined tests, Ruff and mypy passed. Live provider coverage, redirect chains and deeper storage checks remain open.
 3. Fourteen tests and static checks passed. cPanel bundle and file repair tested locally. Host dashboard behavior unverified.
 4. Nineteen tests, Ruff and mypy passed. Local Compose image, health, migrations and Django checks passed. External VPS and cPanel are unverified.
@@ -31,10 +31,12 @@ Production deployment and publication require separate authorization.
 
 ## Remaining production gates
 
-- [ ] Run the full Python and OS matrix including macOS. Audit optional drivers and exact production images. Arrange an independent security review.
+- [x] [CI run 1](https://github.com/Feylicks/deploykit/actions/runs/53200949752) passed all 12 combinations of Python 3.11–3.14 and Windows, Ubuntu and macOS on 0767b31. [Integration run 1](https://github.com/Feylicks/deploykit/actions/runs/53200949772) passed container, hosting, services and security. All 16 jobs were rechecked against the original commit.
+- [x] Audit the runtime and optional SSH, PostgreSQL and MySQL Python packages and inspect five local container images. See SECURITY_REVIEW.md for findings.
+- [ ] Resolve container advisories using tested replacement images or documented risk review. Scan the actual application images by digest. Arrange an independent review.
 - [ ] Validate Apache and LiteSpeed cPanel accounts, Nginx, systemd and Certbot on a real VPS, production mail policy, Celery Beat and application-specific recovery on authorized staging systems.
 - [ ] Review application storage, credentials and Docker context. Dynamic settings, cloud stores and nested or URL dependency manifests require manual review. DNS can exceed HTTP timeouts.
-- [ ] Configure protected release environments, private reporting and package ownership before separately authorized publication.
+- [ ] Configure branch protection and protected release environments, confirm a confidential reporting channel and package ownership. Publication requires separate authorization.
 
 ## Future scope
 
