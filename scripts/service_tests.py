@@ -51,7 +51,7 @@ def main():
         )
         compose("run", "--rm", "--no-deps", "runner")
     finally:
-        compose("down", "--volumes", "--remove-orphans")
+        compose("down", "--volumes", "--remove-orphans", "--rmi", "local")
 
 
 if __name__ == "__main__":

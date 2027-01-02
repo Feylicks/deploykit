@@ -15,6 +15,11 @@ with tempfile.TemporaryDirectory() as tmp:
     try:
         os.chdir(shutil.copytree(root / "examples/demo", Path(tmp) / "site"))
         c, _ = detect("docker", "localhost")
+        c.database.engine = "postgresql"
+        Path(".deploykit").mkdir(exist_ok=True)
+        admin = Path(".deploykit/pg_admin")
+        admin.write_text(secrets.token_hex(32))
+        admin.chmod(0o600)
         Path("demo/.env").write_text("FAKE=canary")
         Path("demo/private").mkdir()
         Path("demo/private/secret.py").touch()
@@ -36,6 +41,18 @@ with tempfile.TemporaryDirectory() as tmp:
         project = "dk" + secrets.token_hex(6)
         try:
             compose("up", "-d", "--wait", "--wait-timeout", "90", "web")
+            compose(
+                "exec",
+                "-T",
+                "db",
+                "psql",
+                "-U",
+                "postgres",
+                "-d",
+                "app",
+                "-c",
+                "SELECT 1",
+            )
             compose("exec", "-T", "web", "python", "manage.py", "migrate", "--noinput")
             compose("exec", "-T", "web", "python", "manage.py", "check")
             compose(
@@ -44,7 +61,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 "web",
                 "python",
                 "-c",
-                "import os;from pathlib import Path;assert os.getuid()!=0 and not any(Path(p).exists() for p in ('.env','demo/.env','demo/private/secret.py'))",
+                "import os;from pathlib import Path;assert os.getuid()!=0 and not any(Path(p).exists() for p in ('/run/secrets/pg_admin','.deploykit/pg_admin','.env','demo/.env','demo/private/secret.py'))",
             )
             compose("restart", "web")
             compose("up", "-d", "--wait", "--wait-timeout", "90", "web")

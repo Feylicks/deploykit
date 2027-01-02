@@ -1,5 +1,6 @@
 import os
 import subprocess
+from pathlib import Path
 
 import pytest
 from test_core import project as project
@@ -251,3 +252,28 @@ def test_workflow_permissions():
                     assert re.search(r"@[0-9a-f]{40}$", step["uses"])
                     if step["uses"].startswith("actions/checkout@"):
                         assert not step["with"]["persist-credentials"]
+
+
+def test_db_build_and_renewal(project):
+    import yaml
+
+    from deploykit.generators import render
+
+    project.database.engine = "postgresql"
+    db = yaml.safe_load(render(project, "compose"))["services"]["db"]
+    recipe = db["build"]["dockerfile_inline"].strip()
+    source = (
+        Path(__file__).resolve().parents[1] / "scripts/services/Database.Dockerfile"
+    )
+    assert recipe == source.read_text().split("\n\n")[0].replace(" AS pg", "")
+    assert "su-exec postgres" in recipe and "@sha256:" in recipe
+    assert db["volumes"] == ["pg_alpine:/var/lib/postgresql/data"]
+    project.deployment.provider = "cpanel"
+    with pytest.raises(PermissionError):
+        render(project, "renewal")
+    project.deployment.provider = "vps"
+    project.security.enforce_https = True
+    hook = render(project, "renewal")
+    assert "RENEWED_LINEAGE" in hook and hook.index("nginx -t") < hook.index(
+        "nginx -s reload"
+    )

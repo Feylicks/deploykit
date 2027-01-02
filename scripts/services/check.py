@@ -35,7 +35,9 @@ def database(engine, host):
         DB=host,
         DEPLOYKIT_DB_NAME="fixture",
         DEPLOYKIT_DB_HOST=host,
-        DEPLOYKIT_DB_CA="/trust/" + host + ".pem",
+        DEPLOYKIT_DB_CA=("/mysql-trust/" if host == "mysql" else "/trust/")
+        + host
+        + ".pem",
     )
     config = yaml.safe_load(Path("deploykit.yml").read_text())
     config["database"]["engine"] = engine
@@ -56,7 +58,7 @@ def database(engine, host):
     sql("INSERT INTO example VALUES (421)")
     trusted = os.environ["DEPLOYKIT_DB_CA"]
     os.environ["DEPLOYKIT_DB_CA"] = (
-        "/trust/mysql.pem" if host != "mysql" else "/trust/pg.pem"
+        "/mysql-trust/mysql.pem" if host != "mysql" else "/trust/pg.pem"
     )
     cli("database", "backup", "--confirm", "BACKUP", code=2)
     os.environ["DEPLOYKIT_DB_CA"] = trusted
@@ -244,7 +246,7 @@ def main():
     with Path("demo/settings.py").open("a") as f:
         f.write("""
 DATABASES={"default":{"ENGINE":"django.db.backends."+("postgresql" if os.environ["DB"]=="pg" else "mysql"),"NAME":"fixture","USER":"fixture","PASSWORD":os.environ["DK_PASS"],"HOST":os.environ["DB"]}}
-DATABASES["default"]["OPTIONS"]=({"sslmode":"verify-full","sslrootcert":"/trust/pg.pem"} if os.environ["DB"]=="pg" else {"ssl":{"ca":"/trust/"+os.environ["DB"]+".pem"}})
+DATABASES["default"]["OPTIONS"]=({"sslmode":"verify-full","sslrootcert":"/trust/pg.pem"} if os.environ["DB"]=="pg" else {"ssl":{"ca":("/mysql-trust/" if os.environ["DB"]=="mysql" else "/trust/")+os.environ["DB"]+".pem"}})
 EMAIL_HOST="127.0.0.1"
 EMAIL_PORT=8025
 EMAIL_HOST_USER="fixture"

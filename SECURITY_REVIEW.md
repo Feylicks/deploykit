@@ -15,7 +15,7 @@ This maintainer review covers the repository, local test fixtures and public dep
 | Network and identity | TLS verification, bounded redirects, SSH known hosts, server-side host and forwarding rules, explicit SMTP delivery and revision checks are covered by regression tests. Restrict egress, review DNS, and do not trust application logs to be free of secrets. |
 | Python packages | pip-audit and pip check passed for 35 pinned Windows runtime packages including Paramiko, psycopg, psycopg-binary and mysqlclient. This is a point-in-time advisory lookup, not source verification. |
 
-## Container findings
+## Original container findings
 
 Trivy 0.69.3 inspected saved local images offline after downloading the public vulnerability database. Counts are package findings, including repeated advisory IDs across different packages. They are not proof that an application is exploitable. Local image IDs below are not registry manifest digests.
 
@@ -28,6 +28,22 @@ Trivy 0.69.3 inspected saved local images offline after downloading the public v
 | redis:7-alpine | 13 | 0 | 13 | sha256:bb8953020f6597e47d5d699a9910a25d77a69608dbd58e0f722940598ed85fc0 |
 
 All three database images reported CVE-2025-68121 in the Go standard library bundled with gosu. The MySQL image also reported CVE-2026-144304 in certifi and PostgreSQL reported CVE-2026-6653 in libxml2. Keep these images isolated from customer data. Select patched vendor rebuilds, rescan exact deployment artifacts, rerun service and restoration tests, and obtain explicit review of residual findings before rollout. A fixed library version does not guarantee an updated vendor image. No exceptions were silently accepted.
+
+## Database image remediation
+
+The following Linux amd64 image IDs were scanned locally with the same offline Trivy 0.69.3 vulnerability database as the baseline. The scanner evaluated the final filesystem, with no advisory exclusions. Counts cover HIGH and CRITICAL package findings only. The Alpine 3.25 release was absent from the scanner's EOL list, so support lifetime must be checked separately.
+
+| Local database build | High | Critical | Docker image ID |
+|---|---:|---:|---|
+| PostgreSQL 17 | 0 | 0 | sha256:1978a0cd0397fa20c74ceaa19d153735883f9dfac222edded08c5f974a1645de |
+| MySQL 8.4 | 0 | 0 | sha256:27efd68a861474ff00ca361c945d572b3224f98df4b9ec42b9099ca879c89ae2 |
+| MariaDB 10.11 | 0 | 0 | sha256:38d06278f274e705204da8263308ab4070bcc7c5c2aa20f3a4df53f43de90f4e |
+
+All three recipes pin the upstream base by digest. PostgreSQL uses Alpine, upgraded BusyBox packages and su-exec. MariaDB switches to the mysql account with setpriv. MySQL starts directly as mysql with all capabilities dropped in the test stack. The MySQL build removes the unused Shell and its bundled Python environment and updates sqlite-libs and shadow-utils. The generated PostgreSQL service uses the same recipe as the service tests. MySQL and MariaDB are test services. These fixes do not patch externally managed customer databases.
+
+The final database suite verified TLS, wrong-CA refusal, backup corruption refusal and restoration with all three engines. The generated Compose stack also started PostgreSQL and executed a query with the administrator secret isolated from the web service. Existing PostgreSQL installations require a planned logical migration to the new volume. See [the release checklist](docs/release.md).
+
+Package repositories and vulnerability data change. Scan final deployment artifacts again with current data before use. Earlier Redis and Python findings remain outside this database update.
 
 ## Outstanding validation
 

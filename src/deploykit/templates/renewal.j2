@@ -1,0 +1,6 @@
+#!/bin/sh
+# Install an administrator-reviewed copy in Certbot's renewal-hooks/deploy.
+set -eu
+[ "${RENEWED_LINEAGE:-}" = "/etc/letsencrypt/live/{{ d.domain }}" ] || exit 0
+/usr/sbin/nginx -t
+/usr/sbin/nginx -s reload

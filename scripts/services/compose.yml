@@ -12,7 +12,8 @@ x-db: &db
     retries: 40
 services:
   pg:
-    image: postgres:17
+    build: {context: ., dockerfile: Database.Dockerfile, target: pg}
+    security_opt: ["no-new-privileges:true"]
     volumes: ["trust:/trust"]
     entrypoint:
       - /bin/sh
@@ -35,20 +36,23 @@ services:
       retries: 40
   mysql:
     <<: *db
-    image: mysql:8.4
-    volumes: ["trust:/trust"]
+    build: {context: ., dockerfile: Database.Dockerfile, target: mysql}
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    tmpfs: ["/var/lib/mysql:uid=999,gid=999,mode=0700"]
+    volumes: ["mysql-trust:/trust"]
     entrypoint:
       - /bin/sh
       - -ec
       - |
         openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=mysql -addext subjectAltName=DNS:mysql -out /trust/mysql.pem -keyout /tmp/mysql.key 2>/dev/null
-        chown mysql:mysql /tmp/mysql.key
         chmod 600 /tmp/mysql.key
         chmod 644 /trust/mysql.pem
         exec docker-entrypoint.sh mysqld --ssl-cert=/trust/mysql.pem --ssl-key=/tmp/mysql.key --ssl-ca=/trust/mysql.pem --require-secure-transport=ON
   maria:
     <<: *db
-    image: mariadb:10.11
+    build: {context: ., dockerfile: Database.Dockerfile, target: maria}
+    security_opt: ["no-new-privileges:true"]
     volumes: ["trust:/trust"]
     entrypoint:
       - /bin/sh
@@ -79,12 +83,14 @@ services:
       HOME: /tmp
     volumes:
       - trust:/trust:ro
+      - mysql-trust:/mysql-trust:ro
       - ../../src:/repo/src:ro
       - ../../examples/demo:/repo/demo:ro
       - .:/repo/services:ro
     command: ["python","/repo/services/check.py"]
 volumes:
   trust: {}
+  mysql-trust: {}
 networks:
   default:
     internal: true

@@ -14,6 +14,7 @@ templates = Environment(
     keep_trailing_newline=True,
 )
 names = {
+    "renewal": "deploykit-renewal.sh",
     "fpm": "deploykit-fpm.conf",
     "ignore": ".dockerignore",
     "passenger": "passenger_wsgi.py",
@@ -33,6 +34,10 @@ names = {
 
 
 def render(c: Config, key: str) -> str:
+    if key == "renewal" and (
+        c.deployment.provider != "vps" or not c.security.enforce_https
+    ):
+        raise PermissionError()
     if key == "apache" and (
         c.deployment.provider != "cpanel"
         or c.deployment.cpanel_user in (None, "root", "nobody", "daemon")
@@ -78,7 +83,7 @@ def render(c: Config, key: str) -> str:
                 raise ValueError()
         elif key == "compose":
             template = "web-compose"
-        elif key not in ("env", "gitignore", "nginx", "nginx-bootstrap"):
+        elif key not in ("env", "gitignore", "nginx", "nginx-bootstrap", "renewal"):
             raise ValueError("unsupported generator")
     data = templates.get_template(template + ".j2").render(
         c=c, p=c.project, d=c.deployment, keys=sorted(environment(c))

@@ -300,6 +300,11 @@ class Docker(Host):
 
     def prepare(self):
         self.compose("config", "--quiet")
+        if (
+            isinstance(self.c.project, Project)
+            and self.c.database.engine == "postgresql"
+        ):
+            self.compose("build", "db")
         self.compose("build", "web")
         if self.c.project.framework == "nodejs":
             return self.compose(

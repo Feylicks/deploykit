@@ -27,6 +27,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: python scripts/hosting_tests.py
+      - name: Verify Certbot renewal and systemd PID replacement
+        run: python scripts/lifecycle.py
       - name: Verify direct Node.js and Laravel hosting
         run: |
           docker build -f scripts/hosting/Direct.Dockerfile -t dkdirect:010 scripts/hosting

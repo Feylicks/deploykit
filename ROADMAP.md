@@ -2,11 +2,21 @@
 
 ## Verification update
 
+All 16 jobs passed for bcf8dd5 across [CI](https://github.com/Feylicks/deploykit/actions/runs/53265780721) and [Integration](https://github.com/Feylicks/deploykit/actions/runs/53265780709). This included all four direct hosting simulations.
+
+### Database and lifecycle gates
+
+- [x] Rebuild PostgreSQL 17, MySQL 8.4 and MariaDB 10.11. The saved replacement images returned zero high or critical findings in the local comparison scan. See [security review](SECURITY_REVIEW.md) for the exact IDs and limits.
+- [x] Verify all three database restore paths and the generated PostgreSQL Compose stack. Existing installations need a logical migration to the new Alpine volume.
+- [x] Issue and renew a disposable certificate through Certbot and Pebble HTTP-01. Verify the generated Nginx deploy hook and a changed, trusted certificate serial on the live TLS listener.
+- [x] Exercise a real systemd PID 1 inside a network-isolated Docker/QEMU guest. Verify Gunicorn restart with a new PID and healthy HTTP response. The lifecycle suite also requires Node.js to pass the same checks.
+
+
 All 16 jobs passed for private commit 7e5c9f0 across [CI](https://github.com/Feylicks/deploykit/actions/runs/53257999425) and [Integration](https://github.com/Feylicks/deploykit/actions/runs/53257999594), including persistent Celery Beat scheduling.
 
 All 16 jobs passed for 78f4a25 across [CI](https://github.com/Feylicks/deploykit/actions/runs/53259364153) and [Integration](https://github.com/Feylicks/deploykit/actions/runs/53259364220).
 
-Direct hosting previews passed four local isolated HTTPS simulations with Node 24 and Laravel 12. Apache Passenger handled Node, Nginx proxied Node, and both servers used PHP-FPM for Laravel. The systemd unit was verified with systemd-analyze and its command executed separately. A live service manager and actual hosting account restrictions remain staging gates.
+Direct hosting previews passed four local isolated HTTPS simulations with Node 24 and Laravel 12. Apache Passenger handled Node, Nginx proxied Node, and both servers used PHP-FPM for Laravel. The systemd unit was verified with systemd-analyze and its command executed separately. Actual hosting account restrictions and service-manager policy remain staging gates.
 
 Node.js and Laravel also support Docker Compose. Local Docker tests verified Node 24 health and Laravel 12 on PHP 8.3 Apache with three SQLite migrations and HTTP 200 on /up. Local npm and Composer launcher installation was exercised offline. Remaining work includes staging behind real TLS, image advisory remediation, application-specific dependency review and recovery drills. No release has been authorized.
 
@@ -44,7 +54,7 @@ Production deployment and publication require separate authorization.
 
 - [x] [CI run 1](https://github.com/Feylicks/deploykit/actions/runs/53200949752) passed all 12 combinations of Python 3.11–3.14 and Windows, Ubuntu and macOS on 0767b31. [Integration run 1](https://github.com/Feylicks/deploykit/actions/runs/53200949772) passed container, hosting, services and security. All 16 jobs were rechecked against the original commit.
 - [x] Audit the runtime and optional SSH, PostgreSQL and MySQL Python packages and inspect five local container images. See SECURITY_REVIEW.md for findings.
-- [ ] Resolve container advisories using tested replacement images or documented risk review. Scan the actual application images by digest. Arrange an independent review.
+- [ ] Review the outstanding Redis and Python container findings. Scan the actual application images by digest. Arrange an independent review.
 - [ ] Validate Apache and LiteSpeed cPanel accounts, Nginx, systemd and Certbot on a real VPS, production mail policy, Celery Beat and application-specific recovery on authorized staging systems.
 - [ ] Review application storage, credentials and Docker context. Dynamic settings, cloud stores and nested or URL dependency manifests require manual review. DNS can exceed HTTP timeouts.
 - [ ] Configure branch protection and protected release environments, confirm a confidential reporting channel and package ownership. Publication requires separate authorization.
